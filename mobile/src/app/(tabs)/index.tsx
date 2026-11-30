@@ -1,7 +1,8 @@
-import {useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Animated,FlatList,Text,View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {router,Tabs} from 'expo-router';
+import {router,Tabs,useNavigation} from 'expo-router';
+import type {BottomTabNavigationProp} from 'expo-router/js-tabs';
 import {type Cast,mergeCasts} from '../../lib/model';
 import {useApp} from '../../lib/state';
 import {useCastPage} from '../../lib/hooks';
@@ -32,6 +33,7 @@ function HomeContent({fid}:{fid?:number}){
   return <View style={{flex:1}}>{visited.map(value=><View key={value} testID={`home-${value}-pane`} pointerEvents={tab===value?'auto':'none'} accessibilityElementsHidden={tab!==value} importantForAccessibility={tab===value?'auto':'no-hide-descendants'} aria-hidden={tab!==value} style={{position:'absolute',inset:0,opacity:tab===value?1:0,zIndex:tab===value?1:0}}><Timeline fid={fid} tab={value} active={tab===value} onTab={select} setup={setup}/></View>)}</View>;
 }
 function Timeline({fid,tab,active,onTab,setup}:{fid?:number;tab:HomeFeed;active:boolean;onTab:(value:HomeFeed)=>void;setup:ReturnType<typeof useNotifications>}){
+  const navigation=useNavigation<BottomTabNavigationProp<{index:undefined;post:undefined;notifications:undefined}>>();
   const {api,colors,published}=useApp(),following=tab==='following',preparing=following&&setup.mode==='loading';
   const headerHeight=SCROLL_HEADER_HEIGHT+(fid?FEED_TABS_HEIGHT:0),motion=useScrollHeader(headerHeight);
   const list=useRef<FlatList<Cast>>(null);
@@ -44,11 +46,18 @@ function Timeline({fid,tab,active,onTab,setup}:{fid?:number;tab:HomeFeed;active:
     return api.followingFeed(fid!,cursor,signal);
   },[api,fid,tab,following?setup.mode:'public']);
   const retry=()=>void(following&&setup.mode!=='indexed'?setup.retry():page.retry());
-  const refresh=()=>void(following&&setup.mode!=='indexed'?setup.retry():page.refresh());
-  function tapTitle(){
+  const refresh=useCallback(()=>void(following&&setup.mode!=='indexed'?setup.retry():page.refresh()),[following,setup,page]);
+  const tapTitle=useCallback(()=>{
     if(!motion.isAtTop())list.current?.scrollToOffset({offset:0,animated:true});
     else if(!page.loading&&!preparing)refresh();
-  }
+  },[motion,page.loading,preparing,refresh]);
+  useEffect(()=>{
+    if(!active)return;
+    return navigation.addListener('tabPress',event=>{
+      if(!navigation.isFocused())return;
+      event.preventDefault();tapTitle();
+    });
+  },[active,navigation,tapTitle]);
   const loading=page.loading||preparing||following&&setup.mode==='indexed'&&!requested;
   const items=useMemo(()=>mergeCasts(following?[]:published,page.items).filter(cast=>!cast.data.castAddBody.parentCastId).sort((a,b)=>b.data.timestamp-a.data.timestamp),[following,published,page.items]);
   const feed={...page,loading,error:preparing?'':page.error,retry,refresh,items};
