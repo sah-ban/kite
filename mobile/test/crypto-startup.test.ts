@@ -19,6 +19,16 @@ test('Farcaster cold-starts in a native-like runtime after secure randomness is 
   runInNewContext(source,native,{timeout:10000});
   const sdk=await runInNewContext('Farcaster.castSdk()',native);
   assert.equal(typeof sdk.makeReactionAdd,'function');assert.equal(typeof sdk.makeCastAdd,'function');
+  // Node's Buffer global must not mask native signing failures in this test.
+  const signer=new sdk.NobleEd25519Signer(new Uint8Array(32).fill(1));
+  for(const [make,type] of [[sdk.makeLinkAdd,sdk.MessageType.LINK_ADD],[sdk.makeLinkRemove,sdk.MessageType.LINK_REMOVE]] as const){
+    const result=await make({type:'follow',targetFid:37},{fid:545039,network:sdk.FarcasterNetwork.MAINNET},signer);
+    assert.ok(result.isOk());
+    const message=sdk.Message.decode(sdk.Message.encode(result.value).finish());
+    assert.equal(message.data?.type,type);assert.equal(message.data?.fid,545039);
+    assert.equal(message.data?.linkBody?.targetFid,37);
+    assert.ok((await sdk.validations.validateMessage(message)).isOk());
+  }
 });
 
 test('crypto initialization preserves an existing provider and unrelated crypto APIs',()=>{
