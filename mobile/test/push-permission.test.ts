@@ -24,6 +24,7 @@ test('denied, already granted and non-requestable permissions never trigger an a
   }
   assert.equal(h.calls(),0);assert.equal(h.saved.size,0);
   await requestPushPermission('restore',undecided,h.storage,h.request);assert.equal(h.calls(),0);
+  await requestPushPermission('resume',undecided,h.storage,h.request);assert.equal(h.calls(),0,'returning from settings never opens another permission dialog');
 });
 test('a dismissed automatic prompt stays dismissed across visits while manual enabling remains available',async()=>{
   const h=harness();let prompts=0;

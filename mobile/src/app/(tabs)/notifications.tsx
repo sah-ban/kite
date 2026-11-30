@@ -13,6 +13,7 @@ import {ScrollHeader} from '../../components/ScrollHeader';
 import {useScrollHeader} from '../../lib/use-scroll-header';
 import {SCROLL_HEADER_HEIGHT} from '../../lib/scroll-header';
 import {NotificationPermissionPrompt} from '../../components/NotificationPermissionPrompt';
+import {NotificationPushStatus} from '../../components/NotificationPushStatus';
 
 const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
 const labels={mention:'mentioned you',reply:'replied to your cast',like:'liked your cast',recast:'recast your cast',follow:'followed you'};
@@ -91,7 +92,7 @@ function NotificationFeed(){
   }
   const filtered=useMemo(()=>mode==='legacy'?items.filter(item=>filter==='all'||item.kind===filter):items,[mode,items,filter]);
   const canScroll=!!fid&&(mode==='indexed'||mode==='legacy');
-  const frame=(content:ReactNode)=><View style={{flex:1,overflow:'hidden'}}>{content}<ScrollHeader title="Notifications" hidden={canScroll&&motion.hidden} headerY={canScroll?motion.headerY:0} testID="notifications-header"/></View>;
+  const frame=(content:ReactNode)=><View style={{flex:1,overflow:'hidden'}}>{content}<ScrollHeader title="Notifications" hidden={canScroll&&motion.hidden} headerY={canScroll?motion.headerY:0} testID="notifications-header" rightAction={<NotificationPushStatus/>}/></View>;
   if(!fid)return frame(<View style={{flex:1,paddingTop:SCROLL_HEADER_HEIGHT,justifyContent:'center'}}><Notice title="Your activity, in one place." icon="bell">Sign in to see mentions, replies, likes, recasts and follows.</Notice><View style={{paddingHorizontal:28}}><Button label="Sign in" onPress={()=>router.push('/sign-in')}/></View></View>);
   if(mode==='loading')return frame(<View style={{paddingTop:SCROLL_HEADER_HEIGHT}}><Loading/></View>);
   if(mode==='error')return frame(<View style={{paddingTop:SCROLL_HEADER_HEIGHT}}><Notice title="Couldn’t prepare notifications" icon="bell" retry={retrySetup}>{setupError}</Notice></View>);
