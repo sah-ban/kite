@@ -5,6 +5,8 @@ import { PassThrough } from 'node:stream';
 // @ts-expect-error Shared server middleware is JavaScript.
 import { embedPreviews, isPublicAddress, loadDocument, parseMetadata, publicDestination } from '../embeds.mjs';
 import { classifyEmbed, embedURL } from '../src/lib/embeds';
+// @ts-expect-error Shared URL helper is JavaScript.
+import {youtubeVideo} from '../youtube-url.mjs';
 
 const publicLookup=async()=>[{address:'93.184.216.34',family:4}];
 type Route={status?:number;type?:string;body?:string;location?:string};
@@ -42,6 +44,34 @@ test('preview destinations reject private, local, special, and mapped addresses'
   assert.equal(isPublicAddress('93.184.216.34'),true);assert.equal(isPublicAddress('2606:4700::1111'),true);
   for(const url of ['http://localhost','http://127.1','http://2130706433','http://[::ffff:127.0.0.1]','http://169.254.169.254/latest/meta-data','https://example.com:3381','file:///etc/passwd','https://user:secret@example.com'])await assert.rejects(publicDestination(url,publicLookup));
   await assert.rejects(publicDestination('https://mixed.example',async()=>[{address:'93.184.216.34',family:4},{address:'127.0.0.1',family:4}]));
+});
+test('YouTube URLs accept video formats and reject lookalike hosts and unsafe inputs',()=>{
+  const id='dQw4w9WgXcQ';
+  for(const url of [`https://youtu.be/${id}?si=share`,`https://www.youtube.com/watch?v=${id}&t=12`,`https://m.youtube.com/shorts/${id}`,`https://youtube.com/live/${id}`,`https://www.youtube-nocookie.com/embed/${id}`]){
+    assert.equal(youtubeVideo(url)?.id,id);assert.equal(youtubeVideo(url)?.image,`https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
+  }
+  for(const url of [`https://youtube.com.evil.example/watch?v=${id}`,`https://evil.example/shorts/${id}`,`https://user:pass@youtube.com/watch?v=${id}`,`https://youtube.com:3381/watch?v=${id}`,`https://youtube.com/channel/${id}`,'https://youtu.be/invalid','javascript:alert(1)'])assert.equal(youtubeVideo(url),undefined);
+});
+test('YouTube previews use bounded public oEmbed metadata and keep the original video link',async()=>{
+  const id='dQw4w9WgXcQ',url=`https://youtu.be/${id}?t=42`;
+  const t=transport(endpoint=>{
+    assert.equal(endpoint.hostname,'www.youtube.com');assert.equal(endpoint.pathname,'/oembed');
+    assert.equal(endpoint.searchParams.get('url'),`https://www.youtube.com/watch?v=${id}`);
+    return {type:'application/json',body:JSON.stringify({title:'A video title',html:'<iframe>ignored</iframe>'})};
+  });
+  const middleware=embedPreviews({request:t.request,lookup:publicLookup});
+  const result=await call(middleware,url);
+  assert.equal(result.status,200);assert.equal(result.body.kind,'link');assert.equal(result.body.url,url);
+  assert.equal(result.body.title,'A video title');assert.equal(result.body.image,`https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
+  assert.equal(result.body.html,undefined);assert.equal(t.calls[0].options.headers.Accept,'application/json');
+  await call(middleware,url);assert.equal(t.calls.length,1);
+});
+test('YouTube metadata failures and private redirects retain a safe thumbnail fallback',async()=>{
+  for(const route of [{status:403},{body:'invalid',type:'application/json'},{status:302,location:'http://169.254.169.254/private'}]){
+    const t=transport(()=>route),result=await call(embedPreviews({request:t.request,lookup:publicLookup}),'https://youtube.com/shorts/dQw4w9WgXcQ');
+    assert.equal(result.status,200);assert.equal(result.body.title,'YouTube video');assert.equal(result.body.image,'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
+    assert.equal(t.calls.length,1);
+  }
 });
 test('validated DNS is pinned to the actual connection and no caller credentials are forwarded',async()=>{
   const t=transport(()=>({}));let lookups=0;

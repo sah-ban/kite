@@ -17,6 +17,19 @@ test('embed previews are shared across rows without one cancelled row poisoning 
 });
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json'}});
 
+test('YouTube embeds retain thumbnails when the server lacks metadata or returns an error',async()=>{
+  const url='https://youtu.be/dQw4w9WgXcQ?si=share',image='https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
+  for(const response of [()=>json({kind:'link',url,title:'A video'}),()=>json({},502),()=>{throw new TypeError('Network request failed');}]){
+    let calls=0;const api=createApi('https://kite.example',async()=>{calls++;return response();});
+    const preview=await api.embed(url);assert.equal(preview.kind,'link');assert.equal(preview.url,url);assert.equal(preview.image,image);
+    assert.equal((await api.embed(url)).image,image);assert.equal(calls,1);
+  }
+  const api=createApi('https://kite.example',async()=>json({kind:'link',url,title:'Video',image:'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg'}));
+  assert.equal((await api.embed(url)).image,'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg');
+  const ordinary=createApi('https://kite.example',async()=>json({},502));
+  await assert.rejects(ordinary.embed('https://youtube.com.evil.example/watch?v=dQw4w9WgXcQ'));
+});
+
 test('native DNS and fetch failures use safe connection copy across reads and account/write requests',async()=>{
   const raw='fetch failed: java.net.UnknownHostException: Unable to resolve host "kite.sahban.dev": No address associated with hostname';
   const api=createApi('https://kite.example',async()=>{throw new Error(raw);});

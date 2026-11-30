@@ -8,6 +8,7 @@ import {proSubscriptionExpiry} from '../../../pro-subscription.mjs';
 import type {ProfileChanges} from './profile-edit';
 import {CONNECTION_UNAVAILABLE,CONNECTION_TIMEOUT} from './connection-errors';
 import {createRequestCache} from './request-cache';
+import {youtubeVideo} from '../../../youtube-url.mjs';
 
 type Fetcher = typeof fetch;
 type NodePage = {messages?: unknown[]; nextPageToken?: string};
@@ -247,7 +248,15 @@ export function createApi(server: string, fetcher: Fetcher = fetch) {
     },
     replies:(cast:Cast,cursor='',signal?:AbortSignal)=>replyPage(cast,cursor,signal),
     counts:(fid:number,signal?:AbortSignal)=>request<{followerCount?:number;followingCount?:number;followers?:number;following?:number}>('/api/profile/counts',{fid},signal),
-    embed:(url:string,signal?:AbortSignal)=>embedCache(url,shared=>request<EmbedPreview>('/api/embed',{url},shared),signal),
+    embed:(url:string,signal?:AbortSignal)=>embedCache(url,async shared=>{
+      const youtube=youtubeVideo(url);
+      if(!youtube)return request<EmbedPreview>('/api/embed',{url},shared);
+      const fallback:EmbedPreview={kind:'link',url:youtube.url,title:'YouTube video',site:'YouTube',image:youtube.image};
+      try{
+        const preview=await request<EmbedPreview>('/api/embed',{url},shared);
+        return {...fallback,...preview,kind:'link',url:youtube.url,image:preview.image||preview.poster||fallback.image};
+      }catch(error){if(shared.aborted)throw error;return fallback;}
+    },signal),
   };
 }
 export type Api = ReturnType<typeof createApi>;

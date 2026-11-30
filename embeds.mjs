@@ -5,6 +5,7 @@ import { request as httpsRequest } from 'node:https';
 import { Parser } from 'htmlparser2';
 import {xPostURL} from './x-post-url.mjs';
 import {loadXPost} from './x-post-embeds.mjs';
+import {youtubeVideo} from './youtube-url.mjs';
 
 const blocked=new BlockList();
 for(const [address,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',4],['240.0.0.0',4]])blocked.addSubnet(address,prefix,'ipv4');
@@ -141,6 +142,21 @@ export function embedPreviews(dependencies={}) {
     rate.count++;rates.set(ip,rate);active++;
     const value=(async()=>{
       const deadline=Date.now()+12_000;
+      const youtube=youtubeVideo(url);
+      if(youtube){
+        const preview={kind:'link',url:youtube.url,title:'YouTube video',site:'YouTube',image:youtube.image};
+        try{
+          const endpoint=new URL('https://www.youtube.com/oembed');
+          endpoint.searchParams.set('url',`https://www.youtube.com/watch?v=${youtube.id}`);
+          endpoint.searchParams.set('format','json');
+          const document=await loadDocument(endpoint.href,{...dependencies,json:true},0,Math.min(deadline,Date.now()+4000));
+          if(document.type==='application/json'){
+            const data=JSON.parse(document.body);
+            if(typeof data.title==='string'&&data.title.trim())preview.title=data.title.replace(/\s+/g,' ').trim().slice(0,200);
+          }
+        }catch{/* Keep the public thumbnail when metadata is unavailable. */}
+        return preview;
+      }
       const post=xPostURL(url);
       if(post){
         const tweet=await loadXPost(post,async(target,end)=>{const document=await loadDocument(target,{...dependencies,json:true},0,end);if(document.type!=='application/json')throw new Error('X preview unavailable.');return JSON.parse(document.body);},deadline);
