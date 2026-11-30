@@ -12,6 +12,7 @@ import {Button,Icon,Loading,Notice,space} from '../../components/ui';
 import {ScrollHeader} from '../../components/ScrollHeader';
 import {useScrollHeader} from '../../lib/use-scroll-header';
 import {SCROLL_HEADER_HEIGHT} from '../../lib/scroll-header';
+import {NotificationPermissionPrompt} from '../../components/NotificationPermissionPrompt';
 
 const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
 const labels={mention:'mentioned you',reply:'replied to your cast',like:'liked your cast',recast:'recast your cast',follow:'followed you'};
@@ -29,7 +30,7 @@ const renderNotification=({item}:{item:NotificationItem})=><NotificationRow item
 const notificationKey=(item:NotificationItem)=>item.id;
 export default function Notifications(){
   const {account,colors}=useApp(),insets=useSafeAreaInsets();
-  return <View style={{flex:1,paddingTop:insets.top,backgroundColor:colors.surface}}><Tabs.Screen options={{headerShown:false}}/><NotificationFeed key={account.session?.fid||0}/></View>;
+  return <View style={{flex:1,paddingTop:insets.top,backgroundColor:colors.surface}}><NotificationPermissionPrompt/><Tabs.Screen options={{headerShown:false}}/><NotificationFeed key={account.session?.fid||0}/></View>;
 }
 function NotificationFeed(){
   const {api,account,colors}=useApp(),fid=account.session?.fid;

@@ -8,8 +8,9 @@ import type * as Notifications from 'expo-notifications';
 import {pushRoute} from './push-routing';
 import {useApp} from './state';
 import {feedback} from './haptics';
+import {requestPushPermission,type PushPermissionMode} from './push-permission';
 
-type PushState={supported:boolean;busy:boolean;enabled:boolean;error:string;enable:()=>void;disable:()=>void;openSettings:()=>void};
+type PushState={supported:boolean;busy:boolean;enabled:boolean;error:string;enable:()=>void;disable:()=>void;requestOnOpen:()=>void;openSettings:()=>void};
 const Context=createContext<PushState|null>(null);
 const supported=Platform.OS==='android'&&Constants.executionEnvironment!=='storeClient';
 let notifications:Promise<typeof Notifications>|undefined;
@@ -27,20 +28,22 @@ export function PushProvider({children}:{children:ReactNode}){
   const current=useRef(fid),lock=useRef(false);
   useEffect(()=>{current.current=fid;},[fid]);
   const enabled=!!account.pushEnabled&&permission;
-  const sync=useCallback(async(prompt:boolean)=>{
+  const sync=useCallback(async(mode:PushPermissionMode)=>{
     if(!supported||!fid||lock.current)return;lock.current=true;setBusy(true);setError('');
+    const prompt=mode!=='restore';
     try{
       const n=await loadNotifications();
       const previous=await getPush();
-      if(!prompt&&!previous?.enabled)return;
+      if((mode==='restore'&&!previous?.enabled)||(mode==='automatic'&&previous))return;
+      if(current.current!==fid)return;
       await n.setNotificationChannelAsync('activity',{name:'Activity',importance:n.AndroidImportance.HIGH,sound:'default'});
       let status=await n.getPermissionsAsync();
-      if(prompt&&!status.granted&&status.canAskAgain)status=await n.requestPermissionsAsync();
+      status=await requestPushPermission(mode,status,AsyncStorage,()=>current.current===fid?n.requestPermissionsAsync():Promise.resolve(status));
       if(current.current!==fid)return;
       setPermission(status.granted);
       if(!status.granted){
         if(previous?.enabled)await setPush({...previous,enabled:false});
-        if(prompt)throw new Error('Allow notifications in your phone settings to receive activity alerts.');
+        if(mode==='manual')throw new Error('Allow notifications in your phone settings to receive activity alerts.');
         return;
       }
       const config=await api.config();
@@ -50,17 +53,16 @@ export function PushProvider({children}:{children:ReactNode}){
       const token=(await n.getExpoPushTokenAsync({projectId})).data;
       const id=await installationId();
       if(current.current===fid){await setPush({installationId:id,token,enabled:true});if(prompt)feedback('success');}
-    }catch(error){if(current.current===fid){if(prompt)feedback('error');setError(error instanceof Error?(/Firebase|native module|ExpoPushTokenManager|ExpoNotifications/i.test(error.message)?'Push notifications aren’t available in this app version. Please update Kite.':error.message):'Could not enable notifications. Please try again.');}}
+    }catch(error){if(current.current===fid){if(mode==='manual')feedback('error');setError(error instanceof Error?(/Firebase|native module|ExpoPushTokenManager|ExpoNotifications/i.test(error.message)?'Push notifications aren’t available in this app version. Please update Kite.':error.message):'Could not enable notifications. Please try again.');}}
     finally{lock.current=false;setBusy(false);}
   },[api,fid,getPush,setPush]);
   useEffect(()=>{
     if(!supported||!ready||!fid)return;
     let active=true,subscription:ReturnType<typeof Notifications.addPushTokenListener>|undefined;
-    void loadNotifications().then(n=>{if(!active)return;subscription=n.addPushTokenListener(()=>void sync(false));}).catch(()=>{/* The enable button reports unavailable native support. */});
+    void loadNotifications().then(n=>{if(!active)return;subscription=n.addPushTokenListener(()=>void sync('restore'));}).catch(()=>{/* The enable button reports unavailable native support. */});
     // Registration reconciles device permissions and its backend token after account restore.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void sync(false);
-    const listener=AppState.addEventListener('change',state=>{if(state==='active')void sync(false);});
+    void sync('restore');
+    const listener=AppState.addEventListener('change',state=>{if(state==='active')void sync('restore');});
     return()=>{active=false;subscription?.remove();listener.remove();};
   },[ready,fid,sync]);
   useEffect(()=>{
@@ -88,6 +90,6 @@ export function PushProvider({children}:{children:ReactNode}){
     catch(error){feedback('error');setError(error instanceof Error?error.message:'Could not disable notifications. Please try again.');}
     finally{lock.current=false;setBusy(false);}
   }
-  return <Context.Provider value={{supported,busy,enabled,error,enable:()=>void sync(true),disable:()=>void disable(),openSettings:()=>{void Linking.openSettings().catch(()=>setError('Could not open phone settings.'));}}}>{children}</Context.Provider>;
+  return <Context.Provider value={{supported,busy,enabled,error,enable:()=>void sync('manual'),disable:()=>void disable(),requestOnOpen:()=>void sync('automatic'),openSettings:()=>{void Linking.openSettings().catch(()=>setError('Could not open phone settings.'));}}}>{children}</Context.Provider>;
 }
 export function usePush(){const state=useContext(Context);if(!state)throw new Error('PushProvider is missing.');return state;}
