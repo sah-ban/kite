@@ -41,6 +41,11 @@ export function AppProvider({children}:{children:ReactNode}) {
   const [account,setAccount]=useState<AccountSnapshot>({session:null,pending:null,hasSavedKey:false}),[accountBusy,setAccountBusy]=useState(false),[accountError,setAccountError]=useState('');
   const [reactions,setReactions]=useState<Map<string,ReactionOverride>>(()=>new Map());
   const [publishing,setPublishing]=useState(false),[published,setPublished]=useState<Cast[]>([]),[publishNotice,setPublishNotice]=useState<Cast|null>(null);
+  useEffect(()=>{
+    if(!publishNotice)return;
+    const timer=setTimeout(()=>setPublishNotice(current=>current===publishNotice?null:current),5000);
+    return()=>clearTimeout(timer);
+  },[publishNotice]);
   const publishLock=useRef(false);
   const [deletedCasts,setDeletedCasts]=useState<Set<string>>(()=>new Set());
   const [profileRevision,setProfileRevision]=useState(0),[followOverrides,setFollowOverrides]=useState<Map<string,boolean>>(()=>new Map());
