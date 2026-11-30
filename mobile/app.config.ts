@@ -7,6 +7,12 @@ const config: ExpoConfig = {
   slug: 'kite',
   owner: 'sahban',
   version: '0.1.0',
+  runtimeVersion: {policy:'fingerprint'},
+  updates: {
+    url: 'https://u.expo.dev/4fa69886-b775-4371-8e05-d67d23e9169b',
+    checkAutomatically: 'ON_LOAD',
+    fallbackToCacheTimeout: 0,
+  },
   scheme: development ? 'kite-dev' : 'kite',
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',

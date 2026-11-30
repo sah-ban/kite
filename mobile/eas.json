@@ -2,15 +2,21 @@
   "cli": {"version": ">= 21.0.0", "appVersionSource": "remote"},
   "build": {
     "development": {
+      "channel": "development",
+      "environment": "development",
       "developmentClient": true,
       "distribution": "internal",
       "env": {"APP_VARIANT": "development"}
     },
     "preview": {
+      "channel": "preview",
+      "environment": "preview",
       "distribution": "internal",
       "android": {"buildType": "apk"}
     },
     "production": {
+      "channel": "production",
+      "environment": "production",
       "autoIncrement": true,
       "android": {"buildType": "app-bundle"}
     }

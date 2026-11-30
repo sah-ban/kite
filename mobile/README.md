@@ -95,6 +95,26 @@ The production profile creates an AAB, while the preview profile creates an inst
 
 Opening `kite://cast/FID/FULL_HASH` and `kite://profile/FID` uses Expo Router. HTTPS Android App Links require the release certificate fingerprint and an `assetlinks.json` on the website; they are not registered yet. Until then, paste HTTPS links into Search.
 
+## Over-the-air updates
+
+OTA delivery uses `expo-updates` and the linked Expo project's update URL. Builds use separate `development`, `preview`, and `production` channels and matching EAS environments. The fingerprint runtime policy keeps updates compatible with their native build.
+
+An APK or AAB built before this configuration cannot receive OTA updates. Create and install a new preview build to test the setup, then create a production AAB and release it through Google Play. That first release must include the update library and configuration.
+
+After installing an OTA-enabled build, publish compatible JavaScript and asset changes from this directory:
+
+```sh
+# Test with an installed preview APK first.
+npx eas-cli@latest update --platform android --channel preview --environment preview --message "Update Home screen"
+
+# Publish for production builds after testing.
+npx eas-cli@latest update --platform android --channel production --environment production --message "Update Home screen"
+```
+
+Keep public environment values, especially `EXPO_PUBLIC_API_URL`, consistent between the build and its updates. Updates are checked on launch and downloaded in the background without delaying startup; a downloaded update takes effect on a subsequent launch. To check an update manually, fully close and reopen the app twice.
+
+Native dependencies, permissions, manifest changes, and Expo SDK upgrades require a new APK/AAB. A changed native fingerprint requires a matching new build; publishing an OTA does not upgrade older native runtimes. Development clients normally load from Metro, and Expo Go is not the release OTA test path. Forks must replace `updates.url` with their own Expo project URL along with the other project identity settings.
+
 ## Release status
 
 Settings links to the website’s `/privacy`, `/terms`, `/community-guidelines`, and `/data-deletion` pages. Privacy, deletion, and moderation requests use `kite@sahban.dev`. Deploy those web routes before distributing a build that links to them. The guidelines distinguish decentralized protocol behavior from client-level moderation; in-app reporting and personal user blocking remain unimplemented.

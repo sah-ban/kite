@@ -8,6 +8,7 @@
 !/link-embeds.mjs
 !/pro-subscription.mjs
 !/x-post-url.mjs
+!/youtube-url.mjs
 !/src
 /src/*
 !/src/lib
