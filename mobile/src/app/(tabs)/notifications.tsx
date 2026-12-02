@@ -1,32 +1,20 @@
 import {HapticPressable as Pressable} from '../../components/HapticControls';
 import {router,Tabs,useFocusEffect} from 'expo-router';
-import {memo,useCallback,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useCallback,useMemo,useRef,useState,type ReactNode} from 'react';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {AppState,FlatList,RefreshControl,ScrollView,Text,View} from 'react-native';
 import {useApp} from '../../lib/state';
 import {useNotifications} from '../../lib/notification-state';
 import {hasMoreNotifications,indexedNotifications,mergeNotifications,readNotifications,type IndexedNotificationPage,type NotificationItem,type NotificationKind,type NotificationPage} from '../../lib/notifications';
-import {relativeTime} from '../../lib/model';
-import {CastText,Person,Quote} from '../../components/CastCard';
-import {Button,Icon,Loading,Notice,space} from '../../components/ui';
+import {Button,Loading,Notice} from '../../components/ui';
 import {ScrollHeader} from '../../components/ScrollHeader';
 import {useScrollHeader} from '../../lib/use-scroll-header';
 import {SCROLL_HEADER_HEIGHT} from '../../lib/scroll-header';
 import {NotificationPermissionPrompt} from '../../components/NotificationPermissionPrompt';
 import {NotificationPushStatus} from '../../components/NotificationPushStatus';
+import {NotificationRow} from '../../components/NotificationRow';
 
 const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
-const labels={mention:'mentioned you',reply:'replied to your cast',like:'liked your cast',recast:'recast your cast',follow:'followed you'};
-const icons={mention:'at-sign',reply:'message-circle',like:'heart',recast:'repeat',follow:'user-plus'} as const;
-const NotificationRow=memo(function NotificationRow({item}:{item:NotificationItem}){
-  const {colors}=useApp();const target=item.cast?{fid:item.cast.data.fid,hash:item.cast.hash}:item.target;
-  return <Pressable accessibilityRole="link" accessibilityLabel={`${labels[item.kind]}. Open ${target?'cast':'profile'}`} onPress={()=>router.push(target?`/cast/${target.fid}/${target.hash}`:`/profile/${item.actor}`)} style={{flexDirection:'row',gap:12,padding:16,borderBottomWidth:1,borderColor:colors.line,backgroundColor:colors.surface}}>
-    <View style={{paddingTop:10}}><Icon name={icons[item.kind]} size={20} color={item.kind==='like'?colors.danger:colors.accent}/></View>
-    <View style={{flex:1,gap:7}}><Person fid={item.actor} dense/><View style={[space.row,{justifyContent:'space-between'}]}><Text style={{color:colors.muted,fontSize:14,flex:1}}>{labels[item.kind]}</Text><Text style={{color:colors.muted,fontSize:12}}>{relativeTime(item.timestamp)}</Text></View>
-      {(item.kind==='like'||item.kind==='recast')&&target?<Quote fid={target.fid} hash={target.hash} initialCast={item.cast}/>:item.cast?<CastText cast={item.cast} limit={240} numberOfLines={4}/>:null}
-    </View>
-  </Pressable>;
-});
 const renderNotification=({item}:{item:NotificationItem})=><NotificationRow item={item}/>;
 const notificationKey=(item:NotificationItem)=>item.id;
 export default function Notifications(){

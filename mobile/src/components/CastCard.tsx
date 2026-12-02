@@ -69,13 +69,13 @@ function UrlEmbed({url,castUrls,visible,height,width}:{url:string;castUrls:strin
   </Pressable>;
 }
 type QuoteEmbed=NonNullable<Cast['data']['castAddBody']['embeds']>[number];
-function QuoteThumbnail({embed}:{embed:QuoteEmbed}){
+export function CastPreviewThumbnail({embed}:{embed:QuoteEmbed}){
   const {api,colors}=useApp(),url=embed.url?safeLink(embed.url):undefined;
   const {value}=useQuery(signal=>url?api.embed(url,signal):Promise.resolve(undefined),[api,url]);
   const [failed,setFailed]=useState('');
   const image=safeLink(value?.miniapp?.imageUrl||(value?.kind==='image'?value.url:value?.image||value?.poster)||'');
   const kind=embed.castId?'quote':value?.kind||'link';
-  return <View accessibilityRole="image" accessibilityLabel={kind==='image'?'Quoted cast image':kind==='video'?'Quoted video preview':kind==='quote'?'Nested quoted cast':'Quoted website preview'} style={{width:'100%',height:'100%',borderRadius:10,overflow:'hidden',backgroundColor:colors.soft,borderWidth:1,borderColor:colors.line,alignItems:'center',justifyContent:'center'}}>
+  return <View accessibilityRole="image" accessibilityLabel={kind==='image'?'Cast image':kind==='video'?'Video preview':kind==='quote'?'Quoted cast':'Website preview'} style={{width:'100%',height:'100%',borderRadius:10,overflow:'hidden',backgroundColor:colors.soft,borderWidth:1,borderColor:colors.line,alignItems:'center',justifyContent:'center'}}>
     {image&&failed!==image?<Image source={{uri:image}} onError={()=>setFailed(image)} style={{width:'100%',height:'100%'}} contentFit="cover" transition={150}/>:kind==='quote'?<QuoteIcon size={22} color={colors.muted}/>:<Icon name={kind==='image'?'image':kind==='video'?'video':'globe'} size={22} color={colors.muted}/>}
     {kind==='video'&&image&&failed!==image&&<View style={{position:'absolute',width:28,height:28,borderRadius:14,backgroundColor:'#00000088',alignItems:'center',justifyContent:'center'}}><Icon name="play" size={15} color="#fff"/></View>}
     {kind==='link'&&image&&failed!==image&&<View pointerEvents="none" style={{position:'absolute',right:4,bottom:4,width:22,height:22,borderRadius:11,backgroundColor:'#000000aa',alignItems:'center',justifyContent:'center'}}><Icon name="globe" size={13} color="#fff"/></View>}
@@ -96,9 +96,9 @@ export function Quote({fid,hash,initialCast}:{fid:number;hash:string;initialCast
   return <Pressable onPress={event=>{event.stopPropagation();feedback('selection');router.push(`/cast/${value?.data.fid||fid}/${value?.hash||hash}`);}} accessibilityRole="link" accessibilityLabel={article?'Read quoted article':'Open quoted cast'} style={{padding:10,borderRadius:14,borderWidth:1,borderColor:colors.line,gap:6}}>
     <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Person fid={fid} compact usernameOnly profileLink={false}/>{value&&<Text style={{fontSize:11,color:colors.muted,flexShrink:0}}>{relativeTime(value.data.timestamp)}</Text>}</View>
     {!value?<Text style={{color:colors.muted}}>{error?'Quoted cast unavailable':'Loading quoted cast…'}</Text>:article?<View style={{flexDirection:'row',alignItems:'flex-start',gap:10}}>
-      {!!embeds[0]&&<View style={{width:76,height:76,flexShrink:0}}><QuoteThumbnail embed={embeds[0]}/></View>}
+      {!!embeds[0]&&<View style={{width:76,height:76,flexShrink:0}}><CastPreviewThumbnail embed={embeds[0]}/></View>}
       <View style={{flex:1,minWidth:0,gap:4}}><View style={{flexDirection:'row',alignItems:'center',gap:4}}><Icon name="book-open" size={12} color={colors.muted}/><Text style={{fontSize:11,color:colors.muted}}>Article</Text></View><Text numberOfLines={3} ellipsizeMode="tail" style={{fontSize:16,lineHeight:21,fontWeight:'600',color:colors.ink}}>{body!.text.split('\n')[0]}</Text><Text style={{fontSize:12,color:colors.accent}}>Read article →</Text></View>
-    </View>:embeds.length===1?<View style={{flexDirection:'row',alignItems:'flex-start',gap:8}}><View style={{width:76,height:76,flexShrink:0}}><QuoteThumbnail embed={embeds[0]}/></View><View style={{flex:1,minWidth:0}}>{text}</View></View>:<>{text}{embeds.length>1&&<View style={{flexDirection:'row',gap:6}}>{embeds.map((embed,index)=><View key={`${index}:${embed.url||embed.castId?.hash}`} style={{flex:1,minWidth:0,maxWidth:96,aspectRatio:1}}><QuoteThumbnail embed={embed}/></View>)}</View>}</>}
+    </View>:embeds.length===1?<View style={{flexDirection:'row',alignItems:'flex-start',gap:8}}><View style={{width:76,height:76,flexShrink:0}}><CastPreviewThumbnail embed={embeds[0]}/></View><View style={{flex:1,minWidth:0}}>{text}</View></View>:<>{text}{embeds.length>1&&<View style={{flexDirection:'row',gap:6}}>{embeds.map((embed,index)=><View key={`${index}:${embed.url||embed.castId?.hash}`} style={{flex:1,minWidth:0,maxWidth:96,aspectRatio:1}}><CastPreviewThumbnail embed={embed}/></View>)}</View>}</>}
   </Pressable>;
 }
 export function CastEmbeds({embeds,visible,gutter}:{embeds:NonNullable<Cast['data']['castAddBody']['embeds']>;visible:boolean;gutter:number}){
