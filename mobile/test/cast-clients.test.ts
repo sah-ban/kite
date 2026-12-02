@@ -15,12 +15,16 @@ function harness(clientFid:number,authorFid=37){
   });return {api,calls};
 }
 test('known clients use saved identities without fetching their profiles',async()=>{
-  for(const [fid,username,logo] of [[6131,'neynar','neynar'],[9152,'warpcast','warpcast'],[16823,'fireflyapp','firefly'],[925685,'kiteapp','kite'],[3356928,'terminusapp','terminus']] as const){
+  for(const [fid,username,logo] of [[1,'farcaster','farcaster'],[6131,'neynar','neynar'],[16823,'fireflyapp','firefly'],[925685,'kiteapp','kite'],[3356928,'terminusapp','terminus']] as const){
     const h=harness(fid),client=await resolveCastClient(h.api,37,key);
     assert.equal(client?.fid,fid);assert.equal(client?.username,username);assert.equal(client?.logo,logo);
     assert.equal(h.calls.filter(url=>url.pathname.endsWith('userDataByFid')).length,0);
   }
   assert.equal(knownCastClient(123456),undefined);
+});
+test('legacy Warpcast requesters resolve to the Farcaster client at FID 1',async()=>{
+  const {api}=harness(9152);
+  assert.deepEqual(await resolveCastClient(api,37,key),{fid:1,name:'Farcaster',username:'farcaster',logo:'farcaster'});
 });
 test('self-requesting clients reuse the author profile request, including animated avatars',async()=>{
   const h=harness(37),author=h.api.profile(37),client=resolveCastClient(h.api,37,key);

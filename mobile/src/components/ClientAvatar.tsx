@@ -6,7 +6,7 @@ import {Avatar} from './ui';
 const logos:Record<ClientLogo,number>={
   terminus:require('../../assets/clients/terminus.jpg'),
   neynar:require('../../assets/clients/neynar.png'),
-  warpcast:require('../../assets/clients/warpcast.png'),
+  farcaster:require('../../assets/clients/warpcast.png'),
   firefly:require('../../assets/clients/firefly.png'),
   kite:require('../../assets/kite-mark.png'),
 };
