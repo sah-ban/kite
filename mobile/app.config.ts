@@ -6,7 +6,7 @@ const config: ExpoConfig = {
   name: development ? 'Kite Dev' : 'Kite',
   slug: 'kite',
   owner: 'sahban',
-  version: '0.1.1',
+  version: '0.1.2',
   runtimeVersion: {policy:'fingerprint'},
   updates: {
     url: 'https://u.expo.dev/4fa69886-b775-4371-8e05-d67d23e9169b',
