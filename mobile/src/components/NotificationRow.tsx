@@ -1,11 +1,11 @@
 import {router} from 'expo-router';
-import {memo} from 'react';
+import {memo,type ReactNode} from 'react';
 import {StyleSheet,Text,View} from 'react-native';
 import {useQuery} from '../lib/hooks';
 import {castKey,relativeTime,safeLink} from '../lib/model';
 import type {NotificationItem} from '../lib/notifications';
 import {useApp} from '../lib/state';
-import {CastPreviewThumbnail,CastText} from './CastCard';
+import {CastCard,CastPreviewThumbnail,CastText} from './CastCard';
 import {HapticPressable as Pressable} from './HapticControls';
 import {Avatar,Icon} from './ui';
 
@@ -17,11 +17,35 @@ const activity={
   follow:{label:'followed you',icon:'user-plus',light:'#8b5520',dark:'#f2be85'},
 } as const;
 
-function NotificationCastPreview({fid,hash,initialCast,kind}:{fid:number;hash:string;initialCast:NotificationItem['cast'];kind:NotificationItem['kind']}){
-  const {api,colors,deletedCasts}=useApp();
+type Target=NonNullable<NotificationItem['target']>;
+
+export const NotificationRow=memo(function NotificationRow({item,loadActivity}:{item:NotificationItem;loadActivity:boolean}){
+  const target=item.kind==='follow'?undefined:item.cast?{fid:item.cast.data.fid,hash:item.cast.hash}:item.target;
+  return target?<NotificationCastRow key={`${target.fid}:${target.hash}`} item={item} target={target} loadActivity={loadActivity}/>:<CompactNotificationRow item={item}/>;
+});
+
+function NotificationCastRow({item,target,loadActivity}:{item:NotificationItem;target:Target;loadActivity:boolean}){
+  const {api,colors,dark,deletedCasts}=useApp();
+  const {fid,hash}=target;
   const removed=deletedCasts.has(castKey({hash,data:{fid}}));
-  const {value,loading}=useQuery(signal=>removed?Promise.resolve(undefined):initialCast?Promise.resolve(initialCast):api.resolveCast(String(fid),hash,signal),[api,fid,hash,initialCast,removed]);
-  const cast=removed?undefined:initialCast||value;
+  const {value,loading}=useQuery(signal=>removed||item.cast?Promise.resolve(undefined):api.resolveCast(String(fid),hash,signal),[api,fid,hash,item.cast,removed]);
+  const cast=removed?undefined:item.cast||value;
+  if(item.kind==='reply'&&cast){
+    const reply=activity.reply;
+    return <View style={{backgroundColor:colors.surface}}>
+      <View style={styles.replyHeading}>
+        <Icon name={reply.icon} size={14} color={dark?reply.dark:reply.light}/>
+        <Text style={[styles.caption,{color:colors.muted}]}>Replied to your cast</Text>
+      </View>
+      <CastCard cast={cast} loadActivity={loadActivity}/>
+    </View>;
+  }
+  const preview=<NotificationCastPreview cast={cast} kind={item.kind} loading={!removed&&loading}/>;
+  return <CompactNotificationRow item={item} target={target} preview={preview}/>;
+}
+
+function NotificationCastPreview({cast,kind,loading}:{cast:NotificationItem['cast'];kind:NotificationItem['kind'];loading:boolean}){
+  const {colors}=useApp();
   const body=cast?.data.castAddBody;
   const attachments=body?.embeds?.length?body.embeds:(body?.embedsDeprecated||[]).map(url=>({url}));
   const attachment=attachments.find(embed=>('castId' in embed&&embed.castId)||embed.url&&safeLink(embed.url));
@@ -32,20 +56,19 @@ function NotificationCastPreview({fid,hash,initialCast,kind}:{fid:number;hash:st
       {reaction&&<Text style={[styles.caption,{color:colors.muted}]}>Your cast</Text>}
       {cast&&hasText?<CastText cast={cast} limit={200} numberOfLines={3} compact/>:
         (!attachment||!reaction)&&<Text style={[styles.previewStatus,{color:colors.muted}]}>
-          {cast?(attachment?'Attachment':'Cast preview unavailable'):!removed&&loading?'Loading preview…':'Cast unavailable'}
+          {cast?(attachment?'Attachment':'Cast preview unavailable'):loading?'Loading preview…':'Cast unavailable'}
         </Text>}
     </View>
     {attachment&&<View style={styles.thumbnail}><CastPreviewThumbnail embed={attachment}/></View>}
   </View>;
 }
 
-export const NotificationRow=memo(function NotificationRow({item}:{item:NotificationItem}){
+function CompactNotificationRow({item,target,preview}:{item:NotificationItem;target?:Target;preview?:ReactNode}){
   const {api,colors,dark,profileRevision}=useApp();
   const {value:actor}=useQuery(()=>api.profile(item.actor),[api,item.actor,profileRevision]);
   const {label,icon,light,dark:darkTint}=activity[item.kind];
   const tint=dark?darkTint:light;
   const following=item.kind==='follow';
-  const target=following?undefined:item.cast?{fid:item.cast.data.fid,hash:item.cast.hash}:item.target;
   const name=actor?.name||`FID ${item.actor}`;
   const time=relativeTime(item.timestamp);
   const openProfile=()=>router.push(`/profile/${item.actor}`);
@@ -64,11 +87,11 @@ export const NotificationRow=memo(function NotificationRow({item}:{item:Notifica
         </Text>
         <Text style={[styles.caption,{color:colors.muted}]}>{time}</Text>
       </View>
-      {target&&<NotificationCastPreview key={`${target.fid}:${target.hash}`} {...target} initialCast={item.cast} kind={item.kind}/>}
+      {preview}
       {following&&!!actor?.username&&<Text numberOfLines={1} style={[styles.caption,{color:colors.muted}]}>@{actor.username}</Text>}
     </Pressable>
   </View>;
-});
+}
 
 const styles=StyleSheet.create({
   row:{flexDirection:'row',borderBottomWidth:1},
@@ -76,6 +99,7 @@ const styles=StyleSheet.create({
   badge:{position:'absolute',right:-4,bottom:-3,width:22,height:22,borderRadius:11,borderWidth:2,alignItems:'center',justifyContent:'center'},
   content:{flex:1,minWidth:0,minHeight:72,paddingVertical:14,paddingLeft:12,paddingRight:16,gap:5},
   heading:{flexDirection:'row',alignItems:'baseline',gap:8},
+  replyHeading:{flexDirection:'row',alignItems:'center',gap:6,paddingTop:10,paddingLeft:62,paddingRight:14},
   caption:{fontSize:12,lineHeight:17},
   preview:{flexDirection:'row',alignItems:'center',borderRadius:12,borderWidth:1,padding:9,marginTop:3,gap:9},
   previewCopy:{flex:1,minWidth:0,gap:2},
