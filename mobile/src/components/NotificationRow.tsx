@@ -12,8 +12,8 @@ import {Avatar,Icon} from './ui';
 const activity={
   mention:{label:'mentioned you',icon:'at-sign',light:'#6d48a2',dark:'#c6a9f3'},
   reply:{label:'replied to your cast',icon:'message-circle',light:'#255e97',dark:'#a0c9fb'},
-  like:{label:'liked your cast',icon:'heart',light:'#a12e55',dark:'#ffaac2'},
-  recast:{label:'recast your cast',icon:'repeat',light:'#326d49',dark:'#a5d6a4'},
+  like:{label:'liked',icon:'heart',light:'#a12e55',dark:'#ffaac2'},
+  recast:{label:'recast',icon:'repeat',light:'#326d49',dark:'#a5d6a4'},
   follow:{label:'followed you',icon:'user-plus',light:'#8b5520',dark:'#f2be85'},
 } as const;
 
@@ -42,25 +42,21 @@ function NotificationCastRow({item,target,loadActivity}:{item:NotificationItem;t
       <CastCard cast={cast} loadActivity={loadActivity}/>
     </View>;
   }
-  const preview=<NotificationCastPreview cast={cast} kind={item.kind} loading={!removed&&loading}/>;
+  const preview=<NotificationCastPreview cast={cast} loading={!removed&&loading}/>;
   return <CompactNotificationRow item={item} target={target} preview={preview}/>;
 }
 
-function NotificationCastPreview({cast,kind,loading}:{cast:NotificationItem['cast'];kind:NotificationItem['kind'];loading:boolean}){
+function NotificationCastPreview({cast,loading}:{cast:NotificationItem['cast'];loading:boolean}){
   const {colors}=useApp();
   const body=cast?.data.castAddBody;
   const attachments=body?.embeds?.length?body.embeds:(body?.embedsDeprecated||[]).map(url=>({url}));
   const attachment=attachments.find(embed=>('castId' in embed&&embed.castId)||embed.url&&safeLink(embed.url));
   const hasText=!!(body?.text.trim()||body?.mentions?.length);
-  const reaction=kind==='like'||kind==='recast';
   return <View style={[styles.preview,{backgroundColor:colors.background,borderColor:colors.line}]}>
-    <View style={styles.previewCopy}>
-      {reaction&&<Text style={[styles.caption,{color:colors.muted}]}>Your cast</Text>}
-      {cast&&hasText?<CastText cast={cast} limit={200} numberOfLines={3} compact/>:
-        (!attachment||!reaction)&&<Text style={[styles.previewStatus,{color:colors.muted}]}>
-          {cast?(attachment?'Attachment':'Cast preview unavailable'):loading?'Loading preview…':'Cast unavailable'}
-        </Text>}
-    </View>
+    {cast&&hasText?<View style={styles.previewCopy}><CastText cast={cast} limit={200} numberOfLines={3} compact/></View>:
+      !attachment&&<Text style={[styles.previewStatus,{color:colors.muted}]}>
+        {cast?'Cast preview unavailable':loading?'Loading preview…':'Cast unavailable'}
+      </Text>}
     {attachment&&<View style={styles.thumbnail}><CastPreviewThumbnail embed={attachment}/></View>}
   </View>;
 }
@@ -104,7 +100,7 @@ const styles=StyleSheet.create({
   castHeading:{flexDirection:'row',alignItems:'center',gap:6,paddingTop:10,paddingLeft:62,paddingRight:14},
   caption:{fontSize:12,lineHeight:17},
   preview:{flexDirection:'row',alignItems:'center',borderRadius:12,borderWidth:1,padding:9,marginTop:3,gap:9},
-  previewCopy:{flex:1,minWidth:0,gap:2},
+  previewCopy:{flex:1,minWidth:0},
   previewStatus:{fontSize:13,lineHeight:18},
   thumbnail:{width:60,height:60},
 });
