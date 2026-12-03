@@ -32,6 +32,18 @@ test('rich push payloads prefer cast images, render mentions and bound Unicode t
  assert.equal(follow.title,'Alex followed you');assert.equal(follow.body,'@alex');
  assert.equal(follow.richContent.image,actor.avatar);assert.equal(follow.data.target,undefined);
 });
+test('quote alerts preview the quoting cast and use the installed app’s reply icon and route',()=>{
+ const image='https://example.com/quote.jpg';
+ const cast={data:{fid:38,castAddBody:{text:'A reply worth sharing',embeds:[{url:image}]}}};
+ const quote={...row,kind:'quote',target_fid:'38',cast};
+ const message=pushMessage(quote,{name:'Alex'});
+ assert.equal(message.title,'Alex quoted your cast');
+ assert.equal(message.body,'A reply worth sharing');
+ assert.deepEqual(message.richContent,{image});
+ assert.equal(message.icon,'kite_notification_reply');
+ assert.equal(message.data.kind,'reply');
+ assert.deepEqual(message.data.target,{fid:38,hash:quote.target_hash});
+});
 test('delivery enriches cached casts and older reaction targets and tolerates lookup failures',async()=>{
  const hash='0x'+'34'.repeat(20);
  const cached={hash:row.target_hash,data:{fid:37,castAddBody:{text:'Cached cast'}}};

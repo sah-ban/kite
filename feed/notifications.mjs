@@ -15,7 +15,7 @@ export async function indexNotification(db,message,viewers,removed=false){
     return;
   }
   const cast=data.castAddBody,reaction=data.reactionBody,link=data.linkBody;
-  const put=async(viewer,kind,identity,target,payload)=>{
+  const put=async(viewer,kind,identity,target,payload,sendPush=true)=>{
     viewer=Number(viewer);const start=viewers.get(viewer);
     if(viewer===actor||start===undefined||time<start)return;
     const targetHash=target?hex(target.hash):null;
@@ -28,8 +28,8 @@ export async function indexNotification(db,message,viewers,removed=false){
       WHERE kite_notifications.timestamp<EXCLUDED.timestamp RETURNING id,viewer_fid,timestamp)
       INSERT INTO kite_push_jobs(notification_id,installation_id,generation)
       SELECT n.id,d.installation_id,d.generation FROM inserted n JOIN kite_push_devices d ON d.viewer_fid=n.viewer_fid AND d.enabled
-      WHERE $5<>'quote' AND n.timestamp+1609459200>=floor(extract(epoch FROM d.enabled_at)) AND n.timestamp+1609459200>=extract(epoch FROM now()-interval '1 hour')
-      ON CONFLICT(notification_id,installation_id) DO NOTHING`,[viewer,identity,source,actor,kind,time,target?.fid||null,targetHash,payload?JSON.stringify(payload):null]);
+      WHERE $10::boolean AND n.timestamp+1609459200>=floor(extract(epoch FROM d.enabled_at)) AND n.timestamp+1609459200>=extract(epoch FROM now()-interval '1 hour')
+      ON CONFLICT(notification_id,installation_id) DO NOTHING`,[viewer,identity,source,actor,kind,time,target?.fid||null,targetHash,payload?JSON.stringify(payload):null,sendPush]);
   };
   if(cast){
     const parent=Number(cast.parentCastId?.fid),targets=new Set((cast.mentions||[]).map(Number));
@@ -40,9 +40,12 @@ export async function indexNotification(db,message,viewers,removed=false){
     }
     if(targets.size||quotedAuthors.size){
       const target={fid:actor,hash:source},payload=castOf(message);
-      for(const viewer of targets)await put(viewer,viewer===parent?'reply':'mention',`cast:${actor}:${source}`,target,payload);
-      // Quote alerts open the quoting cast. Keep any independent mention or reply for older clients and push.
-      for(const viewer of quotedAuthors)await put(viewer,'quote',`quote:${actor}:${source}`,target,payload);
+      // Queue one push per recipient, with the same reply, quote, mention precedence as All.
+      for(const viewer of targets){
+        const reply=viewer===parent;
+        await put(viewer,reply?'reply':'mention',`cast:${actor}:${source}`,target,payload,reply||!quotedAuthors.has(viewer));
+      }
+      for(const viewer of quotedAuthors)await put(viewer,'quote',`quote:${actor}:${source}`,target,payload,viewer!==parent);
     }
   }else if(data.castRemoveBody){
     const target=hex(data.castRemoveBody.targetHash);if(!hash(target))return;

@@ -53,7 +53,7 @@ test('PostgreSQL quote alerts are live, deduplicated, opt-in and open the quotin
   assert.deepEqual(item.target,{fid:51,hash:quote.hash});assert.equal(item.cast.hash,quote.hash);
   assert.deepEqual(item.cast.data.castAddBody.embeds[0].castId,original);
   assert.equal((await queryNotifications(db,38,params('kind=quote'))).items.length,1);
-  assert.equal((await db.query('SELECT count(*)::int AS count FROM kite_push_jobs')).rows[0].count,0);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM kite_push_jobs')).rows[0].count,1);
 
   const mention=cast(2,52,{embeds,mentions:[37],mentionsPositions:[0]},timestamp);
   const reply=cast(3,53,{embeds,parentCastId:original},timestamp);
@@ -64,7 +64,8 @@ test('PostgreSQL quote alerts are live, deduplicated, opt-in and open the quotin
   assert.equal((await queryNotifications(db,37,params('kind=mention&includeQuotes=true'))).items.length,1);
   const olderClient=await queryNotifications(db,37,params());
   assert.deepEqual(olderClient.items.map((row:any)=>row.kind),['reply','mention']);assert.equal(olderClient.unread,2);
-  assert.equal((await db.query('SELECT count(*)::int AS count FROM kite_push_jobs')).rows[0].count,2);
+  const pushes=(await db.query('SELECT n.kind FROM kite_push_jobs j JOIN kite_notifications n ON n.id=j.notification_id ORDER BY j.id')).rows;
+  assert.deepEqual(pushes.map((row:{kind:string})=>row.kind),['quote','quote','reply']);
 
   await indexNotification(db,message(4,51,2,{castRemoveBody:{targetHash:quote.hash}},timestamp),viewers);
   await indexNotification(db,mention,viewers,true);

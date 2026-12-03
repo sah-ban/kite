@@ -5,6 +5,7 @@ import {useQuery} from '../lib/hooks';
 import {castKey,relativeTime,safeLink} from '../lib/model';
 import {notificationTarget,type NotificationGroup,type NotificationItem} from '../lib/notifications';
 import {useApp} from '../lib/state';
+import {QuoteIcon} from './CastActionIcons';
 import {CastCard,CastPreviewThumbnail,CastText} from './CastCard';
 import {HapticPressable as Pressable} from './HapticControls';
 import {Avatar,Icon} from './ui';
@@ -12,7 +13,7 @@ import {Avatar,Icon} from './ui';
 const activity={
   mention:{label:'mentioned you',icon:'at-sign',light:'#6d48a2',dark:'#c6a9f3'},
   reply:{label:'replied to your cast',icon:'message-circle',light:'#255e97',dark:'#a0c9fb'},
-  quote:{label:'quoted your cast',icon:'message-square',light:'#6d48a2',dark:'#c6a9f3'},
+  quote:{label:'quoted your cast',light:'#6d48a2',dark:'#c6a9f3'},
   like:{label:'liked',icon:'heart',light:'#a12e55',dark:'#ffaac2'},
   recast:{label:'recast',icon:'repeat',light:'#326d49',dark:'#a5d6a4'},
   follow:{label:'followed you',icon:'user-plus',light:'#8b5520',dark:'#f2be85'},
@@ -22,6 +23,10 @@ type Target=NonNullable<NotificationItem['target']>;
 type NotificationRowProps={group:NotificationGroup;loadActivity:boolean;onShowActors:(id:string)=>void};
 
 export const showsCastCard=(kind:NotificationItem['kind'])=>kind==='mention'||kind==='reply'||kind==='quote';
+
+function NotificationIcon({kind,size,color}:{kind:NotificationItem['kind'];size:number;color:string}){
+  return kind==='quote'?<QuoteIcon size={size} color={color}/>:<Icon name={activity[kind].icon} size={size} color={color}/>;
+}
 
 export const NotificationRow=memo(function NotificationRow({group,loadActivity,onShowActors}:NotificationRowProps){
   const target=notificationTarget(group.item);
@@ -36,10 +41,10 @@ function NotificationCastRow({group,target,loadActivity,onShowActors}:Notificati
   const {value,loading}=useQuery(signal=>removed||item.cast?Promise.resolve(undefined):api.resolveCast(String(fid),hash,signal),[api,fid,hash,item.cast,removed]);
   const cast=removed?undefined:item.cast||value;
   if(cast&&showsCastCard(item.kind)){
-    const {label,icon,light,dark:darkTint}=activity[item.kind];
+    const {label,light,dark:darkTint}=activity[item.kind];
     return <View style={{backgroundColor:colors.surface}}>
       <View style={styles.castHeading}>
-        <Icon name={icon} size={14} color={dark?darkTint:light}/>
+        <NotificationIcon kind={item.kind} size={14} color={dark?darkTint:light}/>
         <Text style={[styles.caption,{color:colors.muted}]}>{label.charAt(0).toUpperCase()+label.slice(1)}</Text>
       </View>
       <CastCard cast={cast} loadActivity={loadActivity}/>
@@ -68,7 +73,7 @@ function CompactNotificationRow({group,target,preview,onShowActors}:{group:Notif
   const {api,colors,dark,profileRevision}=useApp();
   const {item,actors}=group;
   const {value:actor}=useQuery(()=>api.profile(item.actor),[api,item.actor,profileRevision]);
-  const {label,icon,light,dark:darkTint}=activity[item.kind];
+  const {label,light,dark:darkTint}=activity[item.kind];
   const tint=dark?darkTint:light;
   const following=item.kind==='follow';
   const name=actor?.name||`FID ${item.actor}`;
@@ -81,7 +86,7 @@ function CompactNotificationRow({group,target,preview,onShowActors}:{group:Notif
   const avatar=<>
     <Avatar url={actor?.avatar} size={44}/>
     <View style={[styles.badge,{borderColor:colors.surface,backgroundColor:tint}]}>
-      <Icon name={icon} size={12} color={dark?colors.background:'#fff'}/>
+      <NotificationIcon kind={item.kind} size={12} color={dark?colors.background:'#fff'}/>
     </View>
   </>;
   const title=<Text style={{color:colors.muted,fontSize:14,lineHeight:20}}>

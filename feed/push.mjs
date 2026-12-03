@@ -25,6 +25,7 @@ export async function registerPush(pool,fid,key,registration){
 const messages={
   mention:['New mention','mentioned you','Someone mentioned you in a cast.'],
   reply:['New reply','replied to your cast','Someone replied to your cast.'],
+  quote:['New quote','quoted your cast','Someone quoted your cast.'],
   like:['New like','liked your cast','Someone liked your cast.'],
   recast:['New recast','recast your cast','Someone recast your cast.'],
   follow:['New follower','followed you','Someone followed you.'],
@@ -65,6 +66,8 @@ function imageUrl(value,direct=false){
 
 export function pushMessage(row,actor,cast=row.cast){
   const [title,action,fallback]=messages[row.kind];
+  // The installed Android app uses this kind for both cast routing and its bundled icon.
+  const pushKind=row.kind==='quote'?'reply':row.kind;
   const handle=previewText(actor?.username,50);
   const name=previewText(actor?.name,50)||handle;
   const content=cast?.data?.castAddBody;
@@ -74,8 +77,8 @@ export function pushMessage(row,actor,cast=row.cast){
   const body=castExcerpt(content)||(castImage?'Photo attachment':row.kind==='follow'&&handle?`@${handle}`:fallback);
   return {
     to:row.token,title:name?`${name} ${action}`:title,body,sound:'default',channelId:'activity',ttl:3600,
-    icon:`kite_notification_${row.kind}`,...(image?{richContent:{image}}:{}),
-    data:{type:'kite.activity',viewerFid:Number(row.viewer_fid),notificationId:String(row.notification_id),kind:row.kind,actor:Number(row.actor_fid),...(row.target_hash?{target:{fid:Number(row.target_fid),hash:row.target_hash}}:{})},
+    icon:`kite_notification_${pushKind}`,...(image?{richContent:{image}}:{}),
+    data:{type:'kite.activity',viewerFid:Number(row.viewer_fid),notificationId:String(row.notification_id),kind:pushKind,actor:Number(row.actor_fid),...(row.target_hash?{target:{fid:Number(row.target_fid),hash:row.target_hash}}:{})},
   };
 }
 
