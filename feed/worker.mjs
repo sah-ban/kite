@@ -20,11 +20,11 @@ export async function startWorker(config,{pool=createPool(config.DATABASE_URL),f
   const cutoff=()=>Math.floor(Date.now()/1000)-1609459200-days*86400;
   const stopController=new AbortController();let stopped=false,tracked=new Set(),dirtyViewers=new Map(),lastGraph=0,lastCleanup=0,lastRecovery=0;
   const connected=new Set(),clients=new Set(),streams=new Set();
-  async function read(endpoint,params={}) {
+  async function read(endpoint,params={},timeout=25000) {
     let response;
     try{
       const url=new URL('/v1/'+endpoint,httpUrl);url.search=new URLSearchParams(Object.entries(params).map(([key,value])=>[key,String(value)])).toString();
-      response=await fetcher(url,{signal:AbortSignal.any([stopController.signal,AbortSignal.timeout(25000)]),redirect:'error'});
+      response=await fetcher(url,{signal:AbortSignal.any([stopController.signal,AbortSignal.timeout(timeout)]),redirect:'error'});
     }catch(cause){throw new NodeReadError(endpoint,{cause});}
     if(!response.ok)throw new NodeReadError(endpoint,{status:response.status});
     try{return await response.json();}catch(cause){throw new NodeReadError(endpoint,{cause,invalidJson:true});}
@@ -192,7 +192,7 @@ export async function startWorker(config,{pool=createPool(config.DATABASE_URL),f
   // Subscribe first, then historical import. Unknown authors added by the graph sync are backfilled.
   const subscriptions=shards.map(subscribe);
   const heartbeat=setInterval(()=>{void pool.query('INSERT INTO kite_feed_health(id,heartbeat,connected_shards) VALUES(1,now(),$1) ON CONFLICT(id) DO UPDATE SET heartbeat=now(),connected_shards=EXCLUDED.connected_shards',[[...connected]]).then(()=>diagnostics.recovered('heartbeat','Feed heartbeat recovered')).catch(error=>{if(!stopped)diagnostics.failure('heartbeat','Feed heartbeat failed',error);});},10000);
-  const deliverPush=createPushDelivery(pool,{fetcher,accessToken:config.EXPO_ACCESS_TOKEN||'',signal:stopController.signal,log});
+  const deliverPush=createPushDelivery(pool,{fetcher,read:(endpoint,params)=>read(endpoint,params,2000),accessToken:config.EXPO_ACCESS_TOKEN||'',signal:stopController.signal,log});
   const pushJobs=(async()=>{while(!stopped){
     try{await deliverPush();diagnostics.recovered('push','Push delivery recovered');}
     catch(error){if(!stopped)diagnostics.failure('push','Push delivery retrying',error);}

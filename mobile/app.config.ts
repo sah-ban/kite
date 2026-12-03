@@ -25,7 +25,7 @@ const config: ExpoConfig = {
     adaptiveIcon: {foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#ffffff'},
     blockedPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.READ_MEDIA_AUDIO', 'android.permission.READ_MEDIA_VIDEO', 'android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE', 'android.permission.WRITE_EXTERNAL_STORAGE', 'android.permission.READ_MEDIA_VISUAL_USER_SELECTED', 'android.permission.SYSTEM_ALERT_WINDOW'],
   },
-  plugins: [['expo-notifications',{defaultChannel:'activity',color:'#326d49'}], 'expo-router', 'expo-status-bar', 'expo-image', 'expo-font', ['expo-secure-store',{configureAndroidBackup:true}], ['expo-image-picker',{cameraPermission:false,microphonePermission:false}], ['expo-video',{supportsBackgroundPlayback:false,supportsPictureInPicture:false}], './plugins/withOptionalPortrait'],
+  plugins: [['expo-notifications',{defaultChannel:'activity',color:'#326d49'}], './plugins/withNotificationIcons', 'expo-router', 'expo-status-bar', 'expo-image', 'expo-font', ['expo-secure-store',{configureAndroidBackup:true}], ['expo-image-picker',{cameraPermission:false,microphonePermission:false}], ['expo-video',{supportsBackgroundPlayback:false,supportsPictureInPicture:false}], './plugins/withOptionalPortrait'],
   experiments: {typedRoutes: true},
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL || 'https://kite.sahban.dev',

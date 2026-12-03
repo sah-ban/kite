@@ -9,14 +9,50 @@ import {createPool,migrate,enrollViewer} from '../feed/store.mjs';
 import {indexNotification} from '../feed/notifications.mjs';
 const token='ExpoPushToken[fixture_token_123]';
 const row={id:'1',notification_id:'22',installation_id:'a'.repeat(32),generation:'1',attempts:0,token,viewer_fid:'37',actor_fid:'38',kind:'like',target_fid:'37',target_hash:'0x'+'12'.repeat(20)};
-function queue({pending=[row],receipts=[] as any[]}={}){
+function queue({pending=[row],receipts=[] as any[]}:{pending?:(typeof row&{cast?:unknown})[];receipts?:any[]}={}){
  const calls:{sql:string;params:any[]}[]=[];
  return {calls,query:async(sql:string,params:any[]=[])=>{calls.push({sql,params});return {rows:sql.startsWith('SELECT j.*,d.token')?pending:sql.startsWith('SELECT j.* FROM')?receipts:sql.startsWith('SELECT 1 FROM kite_push_devices')?[{}]:[]};}};
 }
-test('push payloads use validated local activity data and generic lock-screen text for every activity kind',()=>{
+test('push payloads provide action icons and keep routing data when previews are unavailable',()=>{
  for(const kind of ['mention','reply','like','recast','follow']){
   const message=pushMessage({...row,kind});assert.equal(message.to,token);assert.equal(message.channelId,'activity');assert.equal(message.data.viewerFid,37);assert.equal(message.data.actor,38);assert.equal(message.data.type,'kite.activity');assert.ok(message.title);assert.ok(message.body);assert.ok(!JSON.stringify(message).includes('privateKey'));
+  assert.equal(message.icon,`kite_notification_${kind}`);assert.equal(message.richContent,undefined);
  }
+});
+test('rich push payloads prefer cast images, render mentions and bound Unicode text',()=>{
+ const actor={name:'Alex',username:'alex',avatar:'https://avatars.example/alex'};
+ const cast={data:{castAddBody:{text:'👋  \n'+ '🌱'.repeat(200),mentions:[37,99],mentionsPositions:[4,1],embeds:[{url:'https://192.168.1.1/privacy.png'},{url:'https://example.com/photo.webp?width=480'}]}}};
+ const message=pushMessage({...row,kind:'reply',cast},actor);
+ assert.equal(message.title,'Alex replied to your cast');
+ assert.equal(message.body,`👋@37 ${'🌱'.repeat(174)}…`);
+ assert.equal(message.richContent.image,'https://example.com/photo.webp?width=480');
+ assert.deepEqual(message.data.target,{fid:37,hash:row.target_hash});
+
+ const follow=pushMessage({...row,kind:'follow',target_hash:null},actor);
+ assert.equal(follow.title,'Alex followed you');assert.equal(follow.body,'@alex');
+ assert.equal(follow.richContent.image,actor.avatar);assert.equal(follow.data.target,undefined);
+});
+test('delivery enriches cached casts and older reaction targets and tolerates lookup failures',async()=>{
+ const hash='0x'+'34'.repeat(20);
+ const cached={hash:row.target_hash,data:{fid:37,castAddBody:{text:'Cached cast'}}};
+ const pool=queue({pending:[{...row,cast:cached},{...row,id:'2',kind:'recast',target_hash:hash},{...row,id:'3',actor_fid:'39'}]});
+ const reads:{endpoint:string;params:Record<string,string>}[]=[],sent:any[]=[];
+ await createPushDelivery(pool,{
+  read:async(endpoint:string,params:Record<string,string>)=>{
+   reads.push({endpoint,params});
+   if(endpoint==='userDataByFid'&&params.fid==='38')return {messages:[{data:{userDataBody:{type:'USER_DATA_TYPE_DISPLAY',value:'Alex'}}}]};
+   if(endpoint==='castById'&&params.hash===hash)return {hash,data:{fid:37,castAddBody:{text:'Older cast'}}};
+   throw Error('Node temporarily unavailable');
+  },
+  fetcher:async(_url:string,init:RequestInit)=>{
+   sent.push(...JSON.parse(String(init.body)));return Response.json({data:[{status:'ok',id:'ticket'}]});
+  },
+ })();
+ assert.deepEqual(sent.map(message=>[message.title,message.body]),[
+  ['Alex liked your cast','Cached cast'],['Alex recast your cast','Older cast'],['New like','Someone liked your cast.'],
+ ]);
+ assert.equal(reads.filter(read=>read.endpoint==='userDataByFid'&&read.params.fid==='38').length,1);
+ assert.deepEqual(reads.filter(read=>read.endpoint==='castById').map(read=>read.params.hash),[hash,row.target_hash]);
 });
 test('accepted push tickets are persisted for receipt checks without marking them delivered',async()=>{
  const pool=queue();let sent:any;
