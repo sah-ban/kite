@@ -15,7 +15,7 @@ import {NotificationPushStatus} from '../../components/NotificationPushStatus';
 import {NotificationRow,showsCastCard} from '../../components/NotificationRow';
 import {NotificationActors} from '../../components/NotificationActors';
 
-const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
+const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['quote','Quotes'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
 const notificationKey=(group:NotificationGroup)=>group.id;
 export default function Notifications(){
   const {account,colors}=useApp(),insets=useSafeAreaInsets();
@@ -27,6 +27,7 @@ function NotificationFeed(){
   const motion=useScrollHeader();
   const {mode,error:setupError,retry:retrySetup,since,markSeen}=useNotifications();
   const [filter,setFilter]=useState<NotificationKind|'all'>('all'),[items,setItems]=useState<NotificationItem[]>([]),[live,setLive]=useState<IndexedNotificationPage>(),[legacy,setLegacy]=useState<NotificationPage>(),[busy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[updates,setUpdates]=useState(false),[revision,setRevision]=useState(0);
+  const [quotesSupported,setQuotesSupported]=useState(false);
   const [actorGroupId,setActorGroupId]=useState<string>();
   const [visibleCasts,setVisibleCasts]=useState<Set<string>>(()=>new Set());
   const onViewableItemsChanged=useCallback(({viewableItems}:{viewableItems:{item:NotificationGroup;isViewable:boolean}[]})=>{
@@ -49,6 +50,7 @@ function NotificationFeed(){
         if(mode==='indexed'){
           const page=await indexedNotifications(api,fid!,{kind:requestFilter,since:since(),signal:controller.signal});
           if(controller.signal.aborted)return;
+          setQuotesSupported(page.quotesSupported===true);
           // Polling only announces changes; keep row data and scroll geometry stable until refresh.
           const previous=currentPage.current;
           if(previous){
@@ -89,6 +91,7 @@ function NotificationFeed(){
   }
   const grouped=useMemo(()=>groupNotifications(mode==='legacy'&&filter!=='all'?items.filter(item=>item.kind===filter):items),[mode,items,filter]);
   const actorGroup=actorGroupId?grouped.find(group=>group.id===actorGroupId):undefined;
+  const availableFilters=filters.filter(([kind])=>kind!=='quote'||mode==='indexed'&&quotesSupported);
   const canScroll=!!fid&&(mode==='indexed'||mode==='legacy');
   const frame=(content:ReactNode)=><View style={{flex:1,overflow:'hidden'}}>
     {content}
@@ -99,7 +102,7 @@ function NotificationFeed(){
   if(mode==='loading')return frame(<View style={{paddingTop:SCROLL_HEADER_HEIGHT}}><Loading/></View>);
   if(mode==='error')return frame(<View style={{paddingTop:SCROLL_HEADER_HEIGHT}}><Notice title="Couldn’t prepare notifications" icon="bell" retry={retrySetup}>{setupError}</Notice></View>);
   return frame(<FlatList data={grouped} onScroll={motion.onScroll} onViewableItemsChanged={onViewableItemsChanged} scrollEventThrottle={32} contentContainerStyle={{paddingTop:SCROLL_HEADER_HEIGHT}} keyExtractor={notificationKey} renderItem={renderNotification} initialNumToRender={8} maxToRenderPerBatch={4} windowSize={5} refreshControl={<RefreshControl progressViewOffset={SCROLL_HEADER_HEIGHT} refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]}/>} ListHeaderComponent={<View>
-      <View style={{backgroundColor:colors.surface,borderBottomWidth:1,borderColor:colors.line}}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:14,paddingVertical:10,gap:8}}>{filters.map(([kind,label])=><Pressable key={kind} accessibilityRole="button" accessibilityState={{selected:filter===kind}} onPress={()=>setFilter(kind)} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:20,backgroundColor:filter===kind?colors.accent:colors.soft}}><Text style={{fontSize:13,fontWeight:'600',color:filter===kind?colors.background:colors.muted}}>{label}</Text></Pressable>)}</ScrollView></View>
+      <View style={{backgroundColor:colors.surface,borderBottomWidth:1,borderColor:colors.line}}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:14,paddingVertical:10,gap:8}}>{availableFilters.map(([kind,label])=><Pressable key={kind} accessibilityRole="button" accessibilityState={{selected:filter===kind}} onPress={()=>setFilter(kind)} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:20,backgroundColor:filter===kind?colors.accent:colors.soft}}><Text style={{fontSize:13,fontWeight:'600',color:filter===kind?colors.background:colors.muted}}>{label}</Text></Pressable>)}</ScrollView></View>
       {!!error&&<View accessibilityRole="alert" style={{padding:16,gap:10}}><Text style={{color:colors.danger}}>{error}</Text><Button label="Retry" quiet disabled={busy} onPress={()=>items.length&&(live?.nextPageToken||legacy&&hasMoreNotifications(legacy.cursor))?void more():refresh()}/></View>}
       {!!legacy?.errors.length&&<View style={{padding:16,gap:10}}><Text style={{color:colors.danger}}>Some activity could not load: {legacy.errors.join(', ')}.</Text><Button label="Retry" quiet disabled={busy} onPress={()=>void more()}/></View>}
       {live&&(!live.workerOnline||!live.startedAt)&&<Text accessibilityRole="text" style={{padding:16,color:colors.muted}}>{!live.startedAt?'Waiting for notification indexing to start…':'Updates are reconnecting. Saved activity is shown below.'}</Text>}

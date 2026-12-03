@@ -5,7 +5,7 @@ const onlyCastAdds=(messages:unknown[])=>messages.filter(isCast);
 function hub<T>(api:Api,endpoint:string,params:Record<string,string|number>,signal?:AbortSignal){return api.request<T>('/api/read/v1/'+endpoint,params,signal);}
 type Reaction={data:{fid:number;type:string|number;timestamp:number;reactionBody?:{type:string|number;targetCastId?:{fid:number;hash:string}}}};
 
-export type NotificationKind='mention'|'reply'|'like'|'recast'|'follow';
+export type NotificationKind='mention'|'reply'|'quote'|'like'|'recast'|'follow';
 export type NotificationItem={id:string;kind:NotificationKind;actor:number;timestamp:number;cast?:Cast;target?:{fid:number;hash:string};receivedAt?:string};
 export type NotificationGroup={id:string;item:NotificationItem;actors:readonly number[]};
 
@@ -97,7 +97,7 @@ export async function readNotifications(config:Api,fid:number,cursor?:Notificati
  return {items:mergeNotifications(items),cursor:next,errors:[...new Set(errors)]};
 }
 
-export type IndexedNotificationPage={items:NotificationItem[];nextPageToken:string;unread:number;serverTime:string;startedAt:string|null;workerOnline:boolean;historyDays:number};
+export type IndexedNotificationPage={items:NotificationItem[];nextPageToken:string;unread:number;quotesSupported?:boolean;serverTime:string;startedAt:string|null;workerOnline:boolean;historyDays:number};
 export function indexedNotifications(api:Api,fid:number,{kind='all',cursor='',since='1970-01-01T00:00:00.000Z',summary=false,signal}:{kind?:NotificationKind|'all';cursor?:string;since?:string;summary?:boolean;signal?:AbortSignal}={}){
- return api.request<IndexedNotificationPage>('/api/feed/notifications',{fid,kind,since,...(cursor?{cursor}:{}),...(summary?{summary:'true'}:{})},signal);
+ return api.request<IndexedNotificationPage>('/api/feed/notifications',{fid,kind,since,includeQuotes:'true',...(cursor?{cursor}:{}),...(summary?{summary:'true'}:{})},signal);
 }

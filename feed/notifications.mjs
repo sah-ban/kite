@@ -1,7 +1,7 @@
 import {castOf,dataOf,hex} from './protocol.mjs';
 import {validFid} from './store.mjs';
 const hash=value=>/^0x[\da-f]{40}$/.test(value);
-export const notificationKinds=['mention','reply','like','recast','follow'];
+export const notificationKinds=['mention','reply','quote','like','recast','follow'];
 
 // Runs inside the same transaction as the stream checkpoint. No historical reads.
 export async function indexNotification(db,message,viewers,removed=false){
@@ -28,13 +28,22 @@ export async function indexNotification(db,message,viewers,removed=false){
       WHERE kite_notifications.timestamp<EXCLUDED.timestamp RETURNING id,viewer_fid,timestamp)
       INSERT INTO kite_push_jobs(notification_id,installation_id,generation)
       SELECT n.id,d.installation_id,d.generation FROM inserted n JOIN kite_push_devices d ON d.viewer_fid=n.viewer_fid AND d.enabled
-      WHERE n.timestamp+1609459200>=floor(extract(epoch FROM d.enabled_at)) AND n.timestamp+1609459200>=extract(epoch FROM now()-interval '1 hour')
+      WHERE $5<>'quote' AND n.timestamp+1609459200>=floor(extract(epoch FROM d.enabled_at)) AND n.timestamp+1609459200>=extract(epoch FROM now()-interval '1 hour')
       ON CONFLICT(notification_id,installation_id) DO NOTHING`,[viewer,identity,source,actor,kind,time,target?.fid||null,targetHash,payload?JSON.stringify(payload):null]);
   };
   if(cast){
     const parent=Number(cast.parentCastId?.fid),targets=new Set((cast.mentions||[]).map(Number));
     if(validFid(parent))targets.add(parent);
-    for(const viewer of targets)await put(viewer,viewer===parent?'reply':'mention',`cast:${actor}:${source}`,{fid:actor,hash:source},castOf(message));
+    const quotedAuthors=new Set();
+    for(const {castId} of cast.embeds||[]){
+      if(validFid(castId?.fid)&&hash(hex(castId.hash)))quotedAuthors.add(Number(castId.fid));
+    }
+    if(targets.size||quotedAuthors.size){
+      const target={fid:actor,hash:source},payload=castOf(message);
+      for(const viewer of targets)await put(viewer,viewer===parent?'reply':'mention',`cast:${actor}:${source}`,target,payload);
+      // Quote alerts open the quoting cast. Keep any independent mention or reply for older clients and push.
+      for(const viewer of quotedAuthors)await put(viewer,'quote',`quote:${actor}:${source}`,target,payload);
+    }
   }else if(data.castRemoveBody){
     const target=hex(data.castRemoveBody.targetHash);if(!hash(target))return;
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',[String(actor),target]);
@@ -64,8 +73,14 @@ export async function queryNotifications(pool,fid,search){
   if(cursor&&(!/^\d{1,19}$/.test(cursor)||BigInt(cursor)>9223372036854775807n))throw Object.assign(new Error('Invalid notification cursor'),{status:400});
   const since=search.get('since')||'1970-01-01T00:00:00.000Z';
   if(!/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(since)||!Number.isFinite(Date.parse(since))||since.length>40)throw Object.assign(new Error('Invalid notification read time'),{status:400});
+  const includeQuotes=kind==='quote'||search.get('includeQuotes')==='true';
+  // Show a cast once in All and in the unread total. A reply takes priority, followed by a quote and a mention.
+  const allActivity=includeQuotes?`NOT EXISTS(SELECT 1 FROM kite_notifications related
+    WHERE related.viewer_fid=n.viewer_fid AND related.source_hash=n.source_hash AND related.actor_fid=n.actor_fid
+      AND ((n.kind='mention' AND related.kind='quote') OR (n.kind='quote' AND related.kind='reply')))`:
+    `n.kind<>'quote'`;
   const state=(await pool.query(`SELECT u.notifications_started_at,h.heartbeat,h.connected_shards,(SELECT count(*) FROM kite_feed_checkpoints) AS expected_shards,clock_timestamp() AS server_time FROM kite_feed_users u LEFT JOIN kite_feed_health h ON h.id=1 WHERE u.fid=$1`,[fid])).rows[0];
-  const unread=(await pool.query('SELECT count(*)::int AS count FROM kite_notifications WHERE viewer_fid=$1 AND received_at>$2',[fid,since])).rows[0].count;
-  const rows=summary?[]:(await pool.query(`SELECT n.*,COALESCE(n.payload,c.payload) AS cast FROM kite_notifications n LEFT JOIN kite_feed_casts c ON c.hash=n.target_hash AND c.author_fid=n.target_fid AND NOT c.deleted WHERE n.viewer_fid=$1 AND ($2='all' OR n.kind=$2) AND ($3::bigint IS NULL OR n.id<$3) ORDER BY n.id DESC LIMIT 51`,[fid,kind,cursor||null])).rows;
-  return {items:rows.slice(0,50).map(row=>({id:row.identity,kind:row.kind,actor:Number(row.actor_fid),timestamp:Number(row.timestamp),receivedAt:row.received_at,...(row.cast?{cast:row.cast}:{}),...(row.target_hash?{target:{fid:Number(row.target_fid),hash:row.target_hash}}:{})})),nextPageToken:rows.length>50?String(rows[49].id):'',unread,serverTime:state?.server_time||new Date(),startedAt:state?.notifications_started_at||null,workerOnline:Boolean(state?.heartbeat&&Date.now()-new Date(state.heartbeat).getTime()<60000&&state.connected_shards?.length>0&&state.connected_shards.length>=Number(state.expected_shards))};
+  const unread=(await pool.query(`SELECT count(*)::int AS count FROM kite_notifications n WHERE n.viewer_fid=$1 AND n.received_at>$2 AND ${allActivity}`,[fid,since])).rows[0].count;
+  const rows=summary?[]:(await pool.query(`SELECT n.*,COALESCE(n.payload,c.payload) AS cast FROM kite_notifications n LEFT JOIN kite_feed_casts c ON c.hash=n.target_hash AND c.author_fid=n.target_fid AND NOT c.deleted WHERE n.viewer_fid=$1 AND ($2='all' OR n.kind=$2) AND ($2<>'all' OR ${allActivity}) AND ($3::bigint IS NULL OR n.id<$3) ORDER BY n.id DESC LIMIT 51`,[fid,kind,cursor||null])).rows;
+  return {items:rows.slice(0,50).map(row=>({id:row.identity,kind:row.kind,actor:Number(row.actor_fid),timestamp:Number(row.timestamp),receivedAt:row.received_at,...(row.cast?{cast:row.cast}:{}),...(row.target_hash?{target:{fid:Number(row.target_fid),hash:row.target_hash}}:{})})),nextPageToken:rows.length>50?String(rows[49].id):'',unread,quotesSupported:true,serverTime:state?.server_time||new Date(),startedAt:state?.notifications_started_at||null,workerOnline:Boolean(state?.heartbeat&&Date.now()-new Date(state.heartbeat).getTime()<60000&&state.connected_shards?.length>0&&state.connected_shards.length>=Number(state.expected_shards))};
 }

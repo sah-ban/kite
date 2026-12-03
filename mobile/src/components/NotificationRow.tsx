@@ -12,6 +12,7 @@ import {Avatar,Icon} from './ui';
 const activity={
   mention:{label:'mentioned you',icon:'at-sign',light:'#6d48a2',dark:'#c6a9f3'},
   reply:{label:'replied to your cast',icon:'message-circle',light:'#255e97',dark:'#a0c9fb'},
+  quote:{label:'quoted your cast',icon:'message-square',light:'#6d48a2',dark:'#c6a9f3'},
   like:{label:'liked',icon:'heart',light:'#a12e55',dark:'#ffaac2'},
   recast:{label:'recast',icon:'repeat',light:'#326d49',dark:'#a5d6a4'},
   follow:{label:'followed you',icon:'user-plus',light:'#8b5520',dark:'#f2be85'},
@@ -20,7 +21,7 @@ const activity={
 type Target=NonNullable<NotificationItem['target']>;
 type NotificationRowProps={group:NotificationGroup;loadActivity:boolean;onShowActors:(id:string)=>void};
 
-export const showsCastCard=(kind:NotificationItem['kind'])=>kind==='mention'||kind==='reply';
+export const showsCastCard=(kind:NotificationItem['kind'])=>kind==='mention'||kind==='reply'||kind==='quote';
 
 export const NotificationRow=memo(function NotificationRow({group,loadActivity,onShowActors}:NotificationRowProps){
   const target=notificationTarget(group.item);

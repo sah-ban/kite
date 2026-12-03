@@ -5,6 +5,8 @@ import {randomBytes} from 'node:crypto';
 import {createPool,migrate,enrollViewer} from '../feed/store.mjs';
 // @ts-expect-error Server module.
 import {indexNotification,queryNotifications} from '../feed/notifications.mjs';
+// @ts-expect-error Server module.
+import {registerPush} from '../feed/push.mjs';
 // @ts-expect-error Server middleware.
 import {indexedFeed} from '../feed/api.mjs';
 import {MessageData} from '@farcaster/core';
@@ -20,6 +22,9 @@ test('notification candidates ignore self, unenrolled viewers and pre-activation
  await indexNotification(db,cast(2,10,{mentions:[100]}),viewers);
  await indexNotification(db,cast(3,10,{mentions:[37]},149),viewers);
  await indexNotification(db,message(4,10,3,{reactionBody:{type:1,targetCastId:{fid:37,hash:hash(50)}}},149),viewers);
+ await indexNotification(db,cast(5,37,{embeds:[{castId:{fid:37,hash:hash(50)}}]}),viewers);
+ await indexNotification(db,cast(6,10,{embeds:[{castId:{fid:37,hash:'0x1234'}},{castId:{fid:100,hash:hash(50)}}]}),viewers);
+ await indexNotification(db,cast(7,10,{embeds:[{castId:{fid:37,hash:hash(50)}}]},149),viewers);
 });
 test('notification API requires existing enrollment and refuses writes',async()=>{
  const api=indexedFeed({DATABASE_URL:'configured'},{pool:{query:async()=>({rows:[]})}});
@@ -27,6 +32,45 @@ test('notification API requires existing enrollment and refuses writes',async()=
  assert.equal((await call('/api/feed/notifications?fid=37')).status,404);
  assert.equal((await call('/api/feed/notifications?fid=0')).status,400);
  assert.equal((await call('/api/feed/notifications?fid=37','POST')).status,405);
+});
+
+test('PostgreSQL quote alerts are live, deduplicated, opt-in and open the quoting cast',{skip:!process.env.KITE_TEST_DATABASE_URL},async()=>{
+ const schema='quote_notifications_test_'+randomBytes(6).toString('hex');
+ const admin=createPool(process.env.KITE_TEST_DATABASE_URL);await admin.query(`CREATE SCHEMA ${schema}`);
+ const db=createPool(process.env.KITE_TEST_DATABASE_URL,{options:'-c search_path='+schema});
+ try{
+  await migrate(db);await enrollViewer(db,37);await enrollViewer(db,38);
+  await db.query("UPDATE kite_feed_users SET notifications_started_at=now()-interval '1 minute'");
+  await registerPush(db,37,key,{enabled:true,installationId:'a'.repeat(32),token:'ExpoPushToken[quote_test_device]'});
+  const timestamp=Math.floor(Date.now()/1000)-1609459200,viewers=new Map([[37,timestamp-59],[38,timestamp-59]]);
+  const original={fid:37,hash:hash(100)},embeds=[{castId:original},{castId:{fid:37,hash:hash(101)}},{castId:{fid:38,hash:Buffer.from(hash(102).slice(2),'hex')}}];
+  const quote=cast(1,51,{embeds},timestamp);
+  await indexNotification(db,quote,viewers);await indexNotification(db,quote,viewers);
+  const legacy=await queryNotifications(db,37,params());assert.deepEqual(legacy.items,[]);assert.equal(legacy.unread,0);
+  let page=await queryNotifications(db,37,params('includeQuotes=true'));
+  assert.equal(page.quotesSupported,true);assert.equal(page.unread,1);assert.equal(page.items.length,1);
+  const item=page.items[0];assert.equal(item.kind,'quote');assert.equal(item.actor,51);
+  assert.deepEqual(item.target,{fid:51,hash:quote.hash});assert.equal(item.cast.hash,quote.hash);
+  assert.deepEqual(item.cast.data.castAddBody.embeds[0].castId,original);
+  assert.equal((await queryNotifications(db,38,params('kind=quote'))).items.length,1);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM kite_push_jobs')).rows[0].count,0);
+
+  const mention=cast(2,52,{embeds,mentions:[37],mentionsPositions:[0]},timestamp);
+  const reply=cast(3,53,{embeds,parentCastId:original},timestamp);
+  await indexNotification(db,mention,viewers);await indexNotification(db,reply,viewers);
+  page=await queryNotifications(db,37,params('includeQuotes=true'));
+  assert.deepEqual(page.items.map((row:any)=>row.kind),['reply','quote','quote']);assert.equal(page.unread,3);
+  assert.equal((await queryNotifications(db,37,params('kind=quote'))).items.length,3);
+  assert.equal((await queryNotifications(db,37,params('kind=mention&includeQuotes=true'))).items.length,1);
+  const olderClient=await queryNotifications(db,37,params());
+  assert.deepEqual(olderClient.items.map((row:any)=>row.kind),['reply','mention']);assert.equal(olderClient.unread,2);
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM kite_push_jobs')).rows[0].count,2);
+
+  await indexNotification(db,message(4,51,2,{castRemoveBody:{targetHash:quote.hash}},timestamp),viewers);
+  await indexNotification(db,mention,viewers,true);
+  assert.deepEqual((await queryNotifications(db,37,params('kind=quote'))).items.map((row:any)=>row.actor),[53]);
+  assert.deepEqual((await queryNotifications(db,38,params('kind=quote'))).items.map((row:any)=>row.actor),[53]);
+ }finally{await db.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();}
 });
 
 test('PostgreSQL live notifications: no history, all kinds, deduplication, removals, unread, pagination and rollback',{skip:!process.env.KITE_TEST_DATABASE_URL},async()=>{

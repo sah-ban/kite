@@ -107,7 +107,8 @@ test('indexed notifications retain filter, unread marker and opaque pagination o
  const {indexedNotifications}=await import('../src/lib/notifications');
  const calls:URL[]=[];const api=createApi('https://kite.example',async input=>{calls.push(new URL(String(input)));return Response.json({items:[],nextPageToken:'opaque+/=',unread:3,serverTime:'2026-11-16T12:00:00.000Z',startedAt:null,workerOnline:false,historyDays:30});});
  const page=await indexedNotifications(api,37,{kind:'like',since:'2026-11-16T10:00:00.000Z'});
- await indexedNotifications(api,37,{kind:'like',cursor:page.nextPageToken,summary:true});
+ await indexedNotifications(api,37,{kind:'quote',cursor:page.nextPageToken,summary:true});
  assert.equal(calls[0].origin,'https://kite.example');assert.equal(calls[0].pathname,'/api/feed/notifications');assert.equal(calls[0].searchParams.get('kind'),'like');assert.equal(calls[0].searchParams.get('fid'),'37');assert.equal(calls[0].searchParams.get('since'),'2026-11-16T10:00:00.000Z');
- assert.equal(calls[1].searchParams.get('cursor'),'opaque+/=');assert.equal(calls[1].searchParams.get('summary'),'true');assert.equal(page.unread,3);
+ assert.equal(calls[0].searchParams.get('includeQuotes'),'true');assert.equal(calls[1].searchParams.get('includeQuotes'),'true');
+ assert.equal(calls[1].searchParams.get('kind'),'quote');assert.equal(calls[1].searchParams.get('cursor'),'opaque+/=');assert.equal(calls[1].searchParams.get('summary'),'true');assert.equal(page.unread,3);
 });
