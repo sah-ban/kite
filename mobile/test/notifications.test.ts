@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readNotifications,hasMoreNotifications,mergeNotifications} from '../src/lib/notifications';
+import {groupNotifications,readNotifications,hasMoreNotifications,mergeNotifications,type NotificationItem} from '../src/lib/notifications';
 import type {Cast} from '../src/lib/model';
 import {createApi} from '../src/lib/api';
 const config=createApi('https://kite.example',(input,init)=>fetch(input,init));
@@ -9,6 +9,28 @@ const cast=(fid:number,timestamp:number,parent?:{fid:number;hash:string},mention
 const own=cast(37,10),parent={fid:37,hash:own.hash};
 const reaction=(fid:number,timestamp:number,type=1,messageType=3,target=parent)=>({data:{fid,timestamp,type:messageType,reactionBody:{type,targetCastId:target}}});
 const follower=(fid:number,type=5,target=37)=>({data:{fid,timestamp:100,type,linkBody:{type:'follow',targetFid:target}}});
+
+test('reaction groups retain their position and identity as older unique actors load',()=>{
+ const target={...parent,hash:hash(250)},likedCast={...own,hash:target.hash};
+ const newest:NotificationItem={id:'like-new',kind:'like',actor:51,timestamp:900,target};
+ const mention:NotificationItem={id:'mention',kind:'mention',actor:52,timestamp:800,cast:cast(52,800)};
+ const repost:NotificationItem={id:'recast',kind:'recast',actor:53,timestamp:700,target};
+ const page=[newest,mention,repost];
+ const first=groupNotifications(page);
+ const older:NotificationItem={id:'like-old',kind:'like',actor:54,timestamp:600,cast:{...likedCast,hash:likedCast.hash.toUpperCase()}};
+ const groups=groupNotifications([...page,older,{...older,id:'like-duplicate'},
+  {...older,id:'recast-old',kind:'recast',actor:55},
+  {...newest,id:'like-different-cast',actor:56,target:{...target,hash:hash(251)}},
+  {...newest,id:'like-different-author',actor:57,target:{...target,fid:38}},
+  {...newest,id:'like-without-target',actor:58,target:undefined},
+ ]);
+ assert.deepEqual(groups.map(group=>group.item.id),['like-new','mention','recast','like-different-cast','like-different-author','like-without-target']);
+ assert.deepEqual(groups.map(group=>group.actors),[[51,54],[52],[53,55],[56],[57],[58]]);
+ assert.deepEqual(groups.slice(0,3).map(group=>group.id),first.map(group=>group.id));
+ assert.equal(groups[0].item.timestamp,900);
+ assert.equal(groups[0].item.cast,older.cast);
+ assert.equal(newest.cast,undefined);
+});
 
 test('notifications merge mentions, replies, likes, recasts and followers, excluding self and unrelated activity',async()=>{
  const original=globalThis.fetch;const calls:URL[]=[];

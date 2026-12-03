@@ -1,4 +1,4 @@
-import {isCast,isHash,type Cast} from './model';
+import {isCast,isFid,isHash,type Cast} from './model';
 import type {Api} from './api';
 const fullHash=isHash;
 const onlyCastAdds=(messages:unknown[])=>messages.filter(isCast);
@@ -7,6 +7,29 @@ type Reaction={data:{fid:number;type:string|number;timestamp:number;reactionBody
 
 export type NotificationKind='mention'|'reply'|'like'|'recast'|'follow';
 export type NotificationItem={id:string;kind:NotificationKind;actor:number;timestamp:number;cast?:Cast;target?:{fid:number;hash:string};receivedAt?:string};
+export type NotificationGroup={id:string;item:NotificationItem;actors:readonly number[]};
+
+export function notificationTarget(item:NotificationItem){
+  if(item.kind==='follow')return;
+  return item.cast?{fid:item.cast.data.fid,hash:item.cast.hash}:item.target;
+}
+
+export function groupNotifications(items:readonly NotificationItem[]):NotificationGroup[]{
+  const groups=new Map<string,{item:NotificationItem;actors:Set<number>}>();
+  for(const item of items){
+    const target=notificationTarget(item);
+    const reaction=item.kind==='like'||item.kind==='recast';
+    const id=reaction&&target&&isFid(target.fid)&&isHash(target.hash)
+      ?`reaction:${item.kind}:${target.fid}:${target.hash.toLowerCase()}`:item.id;
+    const group=groups.get(id);
+    if(group){
+      group.actors.add(item.actor);
+      if(!group.item.cast&&item.cast)group.item={...group.item,cast:item.cast};
+    }else groups.set(id,{item,actors:new Set([item.actor])});
+  }
+  return Array.from(groups,([id,group])=>({id,item:group.item,actors:[...group.actors]}));
+}
+
 type ActivityTask={kind:'replies'|'reactions';cast:Cast;token:string};
 export type NotificationCursor={mentions:string|null;followers:string|null;casts:string|null;activity:ActivityTask[];scanned:number};
 export type NotificationPage={items:NotificationItem[];cursor:NotificationCursor;errors:string[]};

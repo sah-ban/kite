@@ -5,7 +5,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {AppState,FlatList,RefreshControl,ScrollView,Text,View,type ListRenderItemInfo} from 'react-native';
 import {useApp} from '../../lib/state';
 import {useNotifications} from '../../lib/notification-state';
-import {hasMoreNotifications,indexedNotifications,mergeNotifications,readNotifications,type IndexedNotificationPage,type NotificationItem,type NotificationKind,type NotificationPage} from '../../lib/notifications';
+import {groupNotifications,hasMoreNotifications,indexedNotifications,mergeNotifications,readNotifications,type IndexedNotificationPage,type NotificationGroup,type NotificationItem,type NotificationKind,type NotificationPage} from '../../lib/notifications';
 import {Button,Loading,Notice} from '../../components/ui';
 import {ScrollHeader} from '../../components/ScrollHeader';
 import {useScrollHeader} from '../../lib/use-scroll-header';
@@ -13,9 +13,10 @@ import {SCROLL_HEADER_HEIGHT} from '../../lib/scroll-header';
 import {NotificationPermissionPrompt} from '../../components/NotificationPermissionPrompt';
 import {NotificationPushStatus} from '../../components/NotificationPushStatus';
 import {NotificationRow,showsCastCard} from '../../components/NotificationRow';
+import {NotificationActors} from '../../components/NotificationActors';
 
 const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
-const notificationKey=(item:NotificationItem)=>item.id;
+const notificationKey=(group:NotificationGroup)=>group.id;
 export default function Notifications(){
   const {account,colors}=useApp(),insets=useSafeAreaInsets();
   return <View style={{flex:1,paddingTop:insets.top,backgroundColor:colors.surface}}><NotificationPermissionPrompt/><Tabs.Screen options={{headerShown:false}}/><NotificationFeed key={account.session?.fid||0}/></View>;
@@ -26,13 +27,14 @@ function NotificationFeed(){
   const motion=useScrollHeader();
   const {mode,error:setupError,retry:retrySetup,since,markSeen}=useNotifications();
   const [filter,setFilter]=useState<NotificationKind|'all'>('all'),[items,setItems]=useState<NotificationItem[]>([]),[live,setLive]=useState<IndexedNotificationPage>(),[legacy,setLegacy]=useState<NotificationPage>(),[busy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[updates,setUpdates]=useState(false),[revision,setRevision]=useState(0);
+  const [actorGroupId,setActorGroupId]=useState<string>();
   const [visibleCasts,setVisibleCasts]=useState<Set<string>>(()=>new Set());
-  const onViewableItemsChanged=useCallback(({viewableItems}:{viewableItems:{item:NotificationItem;isViewable:boolean}[]})=>{
-    const visible=new Set(viewableItems.filter(({item,isViewable})=>isViewable&&showsCastCard(item.kind)).map(({item})=>item.id));
+  const onViewableItemsChanged=useCallback(({viewableItems}:{viewableItems:{item:NotificationGroup;isViewable:boolean}[]})=>{
+    const visible=new Set(viewableItems.filter(({item:group,isViewable})=>isViewable&&showsCastCard(group.item.kind)).map(({item})=>item.id));
     setVisibleCasts(previous=>previous.size===visible.size&&[...visible].every(id=>previous.has(id))?previous:visible);
   },[]);
-  const renderNotification=useCallback(({item}:ListRenderItemInfo<NotificationItem>)=>
-    <NotificationRow item={item} loadActivity={focused&&visibleCasts.has(item.id)}/>,[focused,visibleCasts]);
+  const renderNotification=useCallback(({item:group}:ListRenderItemInfo<NotificationGroup>)=>
+    <NotificationRow group={group} loadActivity={focused&&visibleCasts.has(group.id)} onShowActors={setActorGroupId}/>,[focused,visibleCasts]);
   const activeRequest=useRef<AbortController|null>(null),currentPage=useRef<IndexedNotificationPage|undefined>(undefined),pending=useRef(false);
   const requestFilter=mode==='indexed'?filter:'all';
   const refresh=()=>{activeRequest.current?.abort();setRefreshing(true);setRevision(value=>value+1);};
@@ -85,13 +87,18 @@ function NotificationFeed(){
     }catch(error){if(!controller.signal.aborted)setError(error instanceof Error?error.message:'Could not load older activity.');}
     finally{if(!controller.signal.aborted){pending.current=false;setBusy(false);}}
   }
-  const filtered=useMemo(()=>mode==='legacy'?items.filter(item=>filter==='all'||item.kind===filter):items,[mode,items,filter]);
+  const grouped=useMemo(()=>groupNotifications(mode==='legacy'&&filter!=='all'?items.filter(item=>item.kind===filter):items),[mode,items,filter]);
+  const actorGroup=actorGroupId?grouped.find(group=>group.id===actorGroupId):undefined;
   const canScroll=!!fid&&(mode==='indexed'||mode==='legacy');
-  const frame=(content:ReactNode)=><View style={{flex:1,overflow:'hidden'}}>{content}<ScrollHeader title="Notifications" hidden={canScroll&&motion.hidden} headerY={canScroll?motion.headerY:0} testID="notifications-header" rightAction={<NotificationPushStatus/>}/></View>;
+  const frame=(content:ReactNode)=><View style={{flex:1,overflow:'hidden'}}>
+    {content}
+    <ScrollHeader title="Notifications" hidden={canScroll&&motion.hidden} headerY={canScroll?motion.headerY:0} testID="notifications-header" rightAction={<NotificationPushStatus/>}/>
+    {actorGroup&&<NotificationActors title={actorGroup.item.kind==='like'?'Likes':'Recasts'} actors={actorGroup.actors} onClose={()=>setActorGroupId(undefined)}/>}
+  </View>;
   if(!fid)return frame(<View style={{flex:1,paddingTop:SCROLL_HEADER_HEIGHT,justifyContent:'center'}}><Notice title="Your activity, in one place." icon="bell">Sign in to see mentions, replies, likes, recasts and follows.</Notice><View style={{paddingHorizontal:28}}><Button label="Sign in" onPress={()=>router.push('/sign-in')}/></View></View>);
   if(mode==='loading')return frame(<View style={{paddingTop:SCROLL_HEADER_HEIGHT}}><Loading/></View>);
   if(mode==='error')return frame(<View style={{paddingTop:SCROLL_HEADER_HEIGHT}}><Notice title="Couldn’t prepare notifications" icon="bell" retry={retrySetup}>{setupError}</Notice></View>);
-  return frame(<FlatList data={filtered} onScroll={motion.onScroll} onViewableItemsChanged={onViewableItemsChanged} scrollEventThrottle={32} contentContainerStyle={{paddingTop:SCROLL_HEADER_HEIGHT}} keyExtractor={notificationKey} renderItem={renderNotification} initialNumToRender={8} maxToRenderPerBatch={4} windowSize={5} refreshControl={<RefreshControl progressViewOffset={SCROLL_HEADER_HEIGHT} refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]}/>} ListHeaderComponent={<View>
+  return frame(<FlatList data={grouped} onScroll={motion.onScroll} onViewableItemsChanged={onViewableItemsChanged} scrollEventThrottle={32} contentContainerStyle={{paddingTop:SCROLL_HEADER_HEIGHT}} keyExtractor={notificationKey} renderItem={renderNotification} initialNumToRender={8} maxToRenderPerBatch={4} windowSize={5} refreshControl={<RefreshControl progressViewOffset={SCROLL_HEADER_HEIGHT} refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]}/>} ListHeaderComponent={<View>
       <View style={{backgroundColor:colors.surface,borderBottomWidth:1,borderColor:colors.line}}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{paddingHorizontal:14,paddingVertical:10,gap:8}}>{filters.map(([kind,label])=><Pressable key={kind} accessibilityRole="button" accessibilityState={{selected:filter===kind}} onPress={()=>setFilter(kind)} style={{paddingHorizontal:14,paddingVertical:10,borderRadius:20,backgroundColor:filter===kind?colors.accent:colors.soft}}><Text style={{fontSize:13,fontWeight:'600',color:filter===kind?colors.background:colors.muted}}>{label}</Text></Pressable>)}</ScrollView></View>
       {!!error&&<View accessibilityRole="alert" style={{padding:16,gap:10}}><Text style={{color:colors.danger}}>{error}</Text><Button label="Retry" quiet disabled={busy} onPress={()=>items.length&&(live?.nextPageToken||legacy&&hasMoreNotifications(legacy.cursor))?void more():refresh()}/></View>}
       {!!legacy?.errors.length&&<View style={{padding:16,gap:10}}><Text style={{color:colors.danger}}>Some activity could not load: {legacy.errors.join(', ')}.</Text><Button label="Retry" quiet disabled={busy} onPress={()=>void more()}/></View>}
