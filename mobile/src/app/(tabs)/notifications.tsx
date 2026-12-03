@@ -12,7 +12,7 @@ import {useScrollHeader} from '../../lib/use-scroll-header';
 import {SCROLL_HEADER_HEIGHT} from '../../lib/scroll-header';
 import {NotificationPermissionPrompt} from '../../components/NotificationPermissionPrompt';
 import {NotificationPushStatus} from '../../components/NotificationPushStatus';
-import {NotificationRow} from '../../components/NotificationRow';
+import {NotificationRow,showsCastCard} from '../../components/NotificationRow';
 
 const filters=[['all','All'],['mention','Mentions'],['reply','Replies'],['like','Likes'],['recast','Recasts'],['follow','Follows']] as const;
 const notificationKey=(item:NotificationItem)=>item.id;
@@ -26,13 +26,13 @@ function NotificationFeed(){
   const motion=useScrollHeader();
   const {mode,error:setupError,retry:retrySetup,since,markSeen}=useNotifications();
   const [filter,setFilter]=useState<NotificationKind|'all'>('all'),[items,setItems]=useState<NotificationItem[]>([]),[live,setLive]=useState<IndexedNotificationPage>(),[legacy,setLegacy]=useState<NotificationPage>(),[busy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[error,setError]=useState(''),[updates,setUpdates]=useState(false),[revision,setRevision]=useState(0);
-  const [visibleReplies,setVisibleReplies]=useState<Set<string>>(()=>new Set());
+  const [visibleCasts,setVisibleCasts]=useState<Set<string>>(()=>new Set());
   const onViewableItemsChanged=useCallback(({viewableItems}:{viewableItems:{item:NotificationItem;isViewable:boolean}[]})=>{
-    const visible=new Set(viewableItems.filter(({item,isViewable})=>isViewable&&item.kind==='reply').map(({item})=>item.id));
-    setVisibleReplies(previous=>previous.size===visible.size&&[...visible].every(id=>previous.has(id))?previous:visible);
+    const visible=new Set(viewableItems.filter(({item,isViewable})=>isViewable&&showsCastCard(item.kind)).map(({item})=>item.id));
+    setVisibleCasts(previous=>previous.size===visible.size&&[...visible].every(id=>previous.has(id))?previous:visible);
   },[]);
   const renderNotification=useCallback(({item}:ListRenderItemInfo<NotificationItem>)=>
-    <NotificationRow item={item} loadActivity={focused&&visibleReplies.has(item.id)}/>,[focused,visibleReplies]);
+    <NotificationRow item={item} loadActivity={focused&&visibleCasts.has(item.id)}/>,[focused,visibleCasts]);
   const activeRequest=useRef<AbortController|null>(null),currentPage=useRef<IndexedNotificationPage|undefined>(undefined),pending=useRef(false);
   const requestFilter=mode==='indexed'?filter:'all';
   const refresh=()=>{activeRequest.current?.abort();setRefreshing(true);setRevision(value=>value+1);};

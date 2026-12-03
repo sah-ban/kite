@@ -19,6 +19,8 @@ const activity={
 
 type Target=NonNullable<NotificationItem['target']>;
 
+export const showsCastCard=(kind:NotificationItem['kind'])=>kind==='mention'||kind==='reply';
+
 export const NotificationRow=memo(function NotificationRow({item,loadActivity}:{item:NotificationItem;loadActivity:boolean}){
   const target=item.kind==='follow'?undefined:item.cast?{fid:item.cast.data.fid,hash:item.cast.hash}:item.target;
   return target?<NotificationCastRow key={`${target.fid}:${target.hash}`} item={item} target={target} loadActivity={loadActivity}/>:<CompactNotificationRow item={item}/>;
@@ -30,12 +32,12 @@ function NotificationCastRow({item,target,loadActivity}:{item:NotificationItem;t
   const removed=deletedCasts.has(castKey({hash,data:{fid}}));
   const {value,loading}=useQuery(signal=>removed||item.cast?Promise.resolve(undefined):api.resolveCast(String(fid),hash,signal),[api,fid,hash,item.cast,removed]);
   const cast=removed?undefined:item.cast||value;
-  if(item.kind==='reply'&&cast){
-    const reply=activity.reply;
+  if(cast&&showsCastCard(item.kind)){
+    const {label,icon,light,dark:darkTint}=activity[item.kind];
     return <View style={{backgroundColor:colors.surface}}>
-      <View style={styles.replyHeading}>
-        <Icon name={reply.icon} size={14} color={dark?reply.dark:reply.light}/>
-        <Text style={[styles.caption,{color:colors.muted}]}>Replied to your cast</Text>
+      <View style={styles.castHeading}>
+        <Icon name={icon} size={14} color={dark?darkTint:light}/>
+        <Text style={[styles.caption,{color:colors.muted}]}>{label.charAt(0).toUpperCase()+label.slice(1)}</Text>
       </View>
       <CastCard cast={cast} loadActivity={loadActivity}/>
     </View>;
@@ -99,7 +101,7 @@ const styles=StyleSheet.create({
   badge:{position:'absolute',right:-4,bottom:-3,width:22,height:22,borderRadius:11,borderWidth:2,alignItems:'center',justifyContent:'center'},
   content:{flex:1,minWidth:0,minHeight:72,paddingVertical:14,paddingLeft:12,paddingRight:16,gap:5},
   heading:{flexDirection:'row',alignItems:'baseline',gap:8},
-  replyHeading:{flexDirection:'row',alignItems:'center',gap:6,paddingTop:10,paddingLeft:62,paddingRight:14},
+  castHeading:{flexDirection:'row',alignItems:'center',gap:6,paddingTop:10,paddingLeft:62,paddingRight:14},
   caption:{fontSize:12,lineHeight:17},
   preview:{flexDirection:'row',alignItems:'center',borderRadius:12,borderWidth:1,padding:9,marginTop:3,gap:9},
   previewCopy:{flex:1,minWidth:0,gap:2},
